@@ -24,6 +24,7 @@ PIPELINE_TOOLS_GIT_URL=https://github.com/nipoppy/pipeline-tools.git
 TOOLS_REQUIREMENTS="openneuro-py templateflow"
 TEMPLATEFLOW_PREFETCH="all"
 UV_VERSION=""
+ALLOWED_WORKFLOWS=""
 
 if [[ -r /etc/pipeline-tools/host.conf ]]; then
     # shellcheck source=../config/host.conf.example

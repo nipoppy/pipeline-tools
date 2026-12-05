@@ -22,6 +22,13 @@ JOB_MEMORY_RESERVE_GB=4
 # Log files bigger than this aren't copied into the job's artifact, in MB.
 LOG_MAX_MB=20
 
+# Workflows whose jobs the runners accept, separated by spaces: the ref of the
+# workflow that started the run (GITHUB_WORKFLOW_REF), i.e. the caller of e2e.yml
+# or runner-heartbeat.yml, e.g.
+# "my-org/my-repo/.github/workflows/e2e.yml@refs/heads/main". Empty: every job
+# is refused.
+ALLOWED_WORKFLOWS=""
+
 # uv release to install, e.g. 0.9.5. Empty: the latest release.
 UV_VERSION=""
 

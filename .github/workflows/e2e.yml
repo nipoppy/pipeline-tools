@@ -10,7 +10,8 @@
 #         pipelines: pipelines/processing/mriqc-24.0.2
 #
 # The VM's runner group must allow only this workflow (at the pinned ref) and
-# runner-heartbeat.yml; see infra/README.md.
+# runner-heartbeat.yml, and the VM's ALLOWED_WORKFLOWS must list the caller; see
+# infra/README.md.
 name: end-to-end
 
 on:

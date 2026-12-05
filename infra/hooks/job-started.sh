@@ -2,7 +2,8 @@
 # ACTIONS_RUNNER_HOOK_JOB_STARTED: runs as the runner user before each job.
 # A non-zero exit fails the job before any step runs.
 #
-# 1. Refuses pull requests from forks (e2e.yml checks this too).
+# 1. Refuses pull requests from forks (e2e.yml checks this too), and workflows
+#    not in ALLOWED_WORKFLOWS.
 # 2. Deletes earlier jobs' workspaces and the runner user's home contents.
 # 3. Kills leftover job-user processes and deletes job directories, if no other
 #    runner's job holds the end-to-end lock.
@@ -18,6 +19,15 @@ if [[ -n ${GITHUB_EVENT_PATH:-} && -r $GITHUB_EVENT_PATH ]]; then
         die "refusing a pull request from a fork ($head_repo)" 1
     fi
 fi
+
+# A reusable workflow's jobs see the caller's ref here, so callers are listed.
+# Jobs can't change GITHUB_* variables.
+allowed=false
+for workflow in $ALLOWED_WORKFLOWS; do
+    if [[ ${GITHUB_WORKFLOW_REF:-} == "$workflow" ]]; then allowed=true; fi
+done
+$allowed ||
+    die "refusing workflow ${GITHUB_WORKFLOW_REF:-?}: not in ALLOWED_WORKFLOWS in /etc/pipeline-tools/host.conf" 1
 
 # Earlier workspaces. _actions, _temp and _tool already belong to this job and
 # are deleted by job-completed.sh.

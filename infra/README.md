@@ -9,7 +9,7 @@ Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and
 | `cloud-init/user-data.yaml` | First boot: clones this repo at a release tag and runs `setup-host.sh` |
 | `provision/setup-host.sh` | Idempotent host setup (packages, users, caches, mounts, sudo rules, cron). Re-run to update |
 | `provision/install-runner.sh` | Registers one runner and installs it as a systemd service |
-| `hooks/job-started.sh`, `hooks/job-completed.sh` | Runner job hooks: refuse forks, wipe workspaces and job directories |
+| `hooks/job-started.sh`, `hooks/job-completed.sh` | Runner job hooks: refuse forks and workflows not in `ALLOWED_WORKFLOWS`, wipe workspaces and job directories |
 | `scripts/submit.sh` | Called by `e2e.yml`: takes the host lock, hands the job to the job user |
 | `scripts/run-e2e.sh` | Runs the CLI in a fresh job directory as the job user |
 | `scripts/cache-fetch.sh` | The only way into the caches (images by digest, OpenNeuro, TemplateFlow) |
@@ -54,7 +54,7 @@ What remains:
 - Every job shares the host kernel.
 - Leftover processes of a hard-killed job live until the next job, hook or nightly prune kills them.
 
-The trusted code on the runner is restricted to the pinned `e2e.yml` and `runner-heartbeat.yml` by the runner group (below), and fork PRs are refused three times: in `e2e.yml`, in the hook, and by GitHub's fork settings.
+The trusted code on the runner is restricted twice. The runner group allows only the pinned `e2e.yml` and `runner-heartbeat.yml` (below), where GitHub allows it. The job hook refuses jobs from workflows not in `ALLOWED_WORKFLOWS` in `/etc/pipeline-tools/host.conf`. Fork PRs are refused three times: in `e2e.yml`, in the hook, and by GitHub's fork settings.
 
 ## Provisioning
 
@@ -80,7 +80,7 @@ Do this once per org that runs the tier, starting with `nipoppy`. No GitHub admi
 1. In the org's settings (Actions → Runner groups), create a runner group `e2e`:
    - **Allow public repositories**, since the repos are public.
    - **Selected repositories:** only the repos that run the tier.
-   - **Selected workflows:** only `nipoppy/pipeline-tools/.github/workflows/e2e.yml@refs/tags/<tag>` and `nipoppy/pipeline-tools/.github/workflows/runner-heartbeat.yml@refs/tags/<tag>`. Update the list when the pinned tag changes.
+   - **Selected workflows:** only `nipoppy/pipeline-tools/.github/workflows/e2e.yml@refs/tags/<tag>` and `nipoppy/pipeline-tools/.github/workflows/runner-heartbeat.yml@refs/tags/<tag>`. Update the list when the pinned tag changes. An org other than `nipoppy` can't list workflows from another org, so it allows all workflows here and relies on `ALLOWED_WORKFLOWS` (step 5).
 2. In the org's Actions settings, require approval for workflows from all outside collaborators' forks.
 3. Get a registration token: org → Runners → New runner, or `gh api -X POST orgs/<org>/actions/runners/registration-token`. It expires after an hour.
 4. Look up the latest runner version and the linux-x64 SHA-256 on <https://github.com/actions/runner/releases>. Then, as root:
@@ -93,6 +93,7 @@ Do this once per org that runs the tier, starting with `nipoppy`. No GitHub admi
    ```
 
    For another org, use `--url https://github.com/<org> --name e2e-<org> --user e2e-<org>`.
+5. Add the org's workflows that call `e2e.yml` or `runner-heartbeat.yml` to `ALLOWED_WORKFLOWS` in `/etc/pipeline-tools/host.conf`, as `<org>/<repo>/.github/workflows/<file>@refs/heads/main`. The hook refuses every other job. Callers on `main` only run code that was reviewed, if `main` is protected.
 
 The runner gets the labels `self-hosted, Linux, X64, e2e` and the job hooks. It runs as `actions.runner.<org>.<name>.service`, restarts on failure and updates itself. To remove a runner, run `./config.sh remove --token <removal token>` as its user, in `/srv/nipoppy-pipelines-e2e-runner/runners/<name>`, and `./svc.sh uninstall` as root.
 
