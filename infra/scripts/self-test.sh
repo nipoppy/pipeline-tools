@@ -7,6 +7,8 @@ set -uo pipefail
 source "${BASH_SOURCE[0]%/*}/common.sh"
 require_user "$JOB_USER"
 export HOME=/nonexistent
+# Apptainer fails if it can't open the current directory, e.g. the caller's home.
+cd / || exit 1
 
 failures=0
 ok() { log "ok: $*"; }
