@@ -127,7 +127,8 @@ declare -A mounts=(
 )
 for sub in "${!mounts[@]}"; do
     src=${mounts[$sub]} dst=$MOUNT_ROOT/$sub
-    install -d -m 0755 "$dst"
+    # a read-only mount from an earlier run can't be chmod-ed
+    mountpoint -q "$dst" || install -d -m 0755 "$dst"
     if ! grep -q "^$src $dst " /etc/fstab; then
         echo "$src $dst none bind,ro,x-systemd.requires-mounts-for=$VOLUME_MOUNT 0 0" >>/etc/fstab
         systemctl daemon-reload
