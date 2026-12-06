@@ -42,6 +42,8 @@ set_env() {
 configure_service() {
     local dir=$1 owner unit
     owner=$(stat -c %U "$dir")
+    # Holds the runner's credentials. Extracting the runner tarball resets it to 0755.
+    chmod 0700 "$dir"
     set_env "$dir/.env" ACTIONS_RUNNER_HOOK_JOB_STARTED "$PC_LIB/hooks/job-started.sh"
     set_env "$dir/.env" ACTIONS_RUNNER_HOOK_JOB_COMPLETED "$PC_LIB/hooks/job-completed.sh"
     chown "$owner:" "$dir/.env"
