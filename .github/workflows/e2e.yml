@@ -9,6 +9,10 @@
 #       with:
 #         pipelines: pipelines/processing/mriqc-24.0.2
 #
+# To test a pull request's pipelines, start the caller from the default branch
+# (e.g. with pull_request_target) and pass the pull request's head commit as
+# `ref`. Files checked out from `ref` are only read as data.
+#
 # The VM's runner group must allow only this workflow (at the pinned ref) and
 # runner-heartbeat.yml, and the VM's ALLOWED_WORKFLOWS must list the caller; see
 # infra/README.md.
@@ -21,6 +25,10 @@ on:
         description: Pipeline directories relative to the repo root, separated by spaces or newlines.
         type: string
         required: true
+      ref:
+        description: "Branch, tag or commit of the caller's repo with the pipelines to test. Default: the commit the run is for."
+        type: string
+        default: ""
       pipeline-tools-version:
         description: "nipoppy-pipeline-tools release on PyPI, or a full commit SHA on a branch or tag of nipoppy/pipeline-tools. Default: the commit this workflow was called at."
         type: string
@@ -90,6 +98,7 @@ jobs:
       - name: Check out the repo (read as data only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           path: input/repo
           persist-credentials: false
 
