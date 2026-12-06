@@ -1,21 +1,13 @@
 # Reusable workflow: run the end-to-end tier on the self-hosted VM runner.
 #
-# Call it from a maintainer-triggered workflow (workflow_dispatch, a pull request
-# label, or an "/e2e" comment on an issue), pinned to a release tag:
-#
 #   jobs:
 #     e2e:
 #       uses: nipoppy/pipeline-tools/.github/workflows/e2e.yml@vX.Y.Z
 #       with:
 #         pipelines: pipelines/processing/mriqc-24.0.2
 #
-# To test a pull request's pipelines, start the caller from the default branch
-# (e.g. with pull_request_target) and pass the pull request's head commit as
-# `ref`. Files checked out from `ref` are only read as data.
-#
-# The VM's runner group must allow only this workflow (at the pinned ref) and
-# runner-heartbeat.yml, and the VM's ALLOWED_WORKFLOWS must list the caller; see
-# infra/README.md.
+# To test a pull request, start the caller from the default branch and pass the
+# pull request's head commit as `ref`.
 name: end-to-end
 
 on:
@@ -34,7 +26,7 @@ on:
         type: string
         default: ""
       timeout-minutes:
-        description: "Job timeout, including waiting for another end-to-end job to finish. The tier itself gets 30 minutes less. Default: 780 (13 hours)."
+        description: "Job timeout, including waiting for another end-to-end job to finish. Default: 780 (13 hours)."
         type: number
         default: 780
     outputs:

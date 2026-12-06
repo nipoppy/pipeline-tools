@@ -1,6 +1,5 @@
-# Reusable workflow: keep an authoring repo in line with Zenodo through the mirror.
-#
-# Call it daily from the authoring repo.
+# Reusable workflow: update an authoring repo from the mirror, through a pull
+# request that merges itself once the repo's required checks pass.
 #
 #   on:
 #     schedule:
@@ -12,27 +11,8 @@
 #       secrets:
 #         token: ${{ secrets.SYNC_TOKEN }}
 #
-# Or, with a GitHub App of your own instead of a personal access token:
-#
-#       with:
-#         app-client-id: ${{ vars.MY_APP_CLIENT_ID }}
-#       secrets:
-#         app-private-key: ${{ secrets.MY_APP_PRIVATE_KEY }}
-#
-# If the sync changes anything, the changes go to one pull request from the branch
-# "pipeline-tools-pull" (created or updated, body = the summary), with auto-merge
-# enabled (squash), so it merges once the repo's required checks pass.
-#
-# Repo setup:
-# - Settings > General > Pull requests > "Allow auto-merge" must be on, and the
-#   default branch must have required status checks, or the PR merges at once.
-# - Give either "token", a fine-grained personal access token, or a GitHub App
-#   ("app-client-id" and "app-private-key") installed on this repo. Either needs
-#   contents: write and pull requests: write. The default GITHUB_TOKEN can't be
-#   used: pull requests it opens don't trigger the workflows that run the
-#   required checks. With an app, commits are made as the app.
-# - Actions must be allowed to run on the branch "pipeline-tools-pull"; if the
-#   default branch is protected from pushes, this branch must not be.
+# The repo needs "Allow auto-merge" and required status checks on the default
+# branch, and pushes allowed to the branch the pull request is opened from.
 name: pull
 
 on:

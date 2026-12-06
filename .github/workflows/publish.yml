@@ -1,7 +1,5 @@
-# Reusable workflow: publish new versions of existing Zenodo records from a
-# pipeline repo, after a pull request merged.
-#
-# Call it from a workflow that runs on pushes to the default branch.
+# Reusable workflow: publish new versions of the existing Zenodo records whose
+# pipelines a push to the default branch changed.
 #
 #   on:
 #     push:
@@ -12,38 +10,9 @@
 #       secrets:
 #         zenodo-token: ${{ secrets.ZENODO_TOKEN }}
 #
-# Without the `pipeline` input, it publishes every pipeline with files changed
-# by the push that has an entry in zenodo_ids.json, as a new version of that
-# record. Changed pipelines without an entry are listed in the job summary and
-# skipped: create their record by publishing locally. With `pipeline` and
-# `zenodo-id`, it publishes that one pipeline, e.g. from a workflow_dispatch
-# caller.
-#
-# The token is the Zenodo token of someone who can publish new versions of the
-# records: their owner, or a curator of a community the records are in. Store
-# it as a secret of the environment named by `environment` (default
-# zenodo-admin), and restrict that environment to the default branch and, if
-# wanted, to required reviewers.
-#
-# The job runs `nipoppy-pipeline-tools publish --yes`: static and simulation
-# tiers, then the publication tier, then Nipoppy's upload, for each pipeline.
-# Nothing is uploaded for a pipeline whose checks fail, and Nipoppy skips the
-# upload if its files are the same as the record's latest version (e.g. after
-# merging a pull request from pull.yml). Uploads are permanent. The clean-tree
-# check is off because CI starts from a fresh checkout; the job refuses to run
-# anywhere but the default branch.
-#
-# To keep zenodo_ids.json up to date, give a GitHub token: either "token", a
-# fine-grained personal access token, or a GitHub App ("app-client-id" and
-# "app-private-key"), with contents: write and pull requests: write, as for
-# pull.yml. After the uploads, the job sets each new version's record id in
-# zenodo_ids.json and opens a pull request from the branch
-# "pipeline-tools-publish-<run id>-<attempt>" with auto-merge on (squash).
-#
-# Which tiers must have passed is set by `required_tiers` in policy.yml
-# (default: static and simulation). This workflow doesn't run the end-to-end
-# tier, so if `required_tiers` includes end-to-end, the publication tier fails
-# here: publish such pipelines locally with `publish --end-to-end-report`.
+# Store the token in the environment named by `environment`, restricted to the
+# default branch. Uploads are permanent. Pipelines without an entry in
+# zenodo_ids.json are skipped; publish them locally.
 name: publish
 
 on:

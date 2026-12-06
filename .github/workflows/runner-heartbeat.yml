@@ -1,14 +1,7 @@
-# Weekly check that the end-to-end VM runner is online and healthy.
+# Weekly check that the end-to-end VM runner is online and healthy. Opens an
+# issue if it isn't, and closes it once it is again.
 #
-# "ping" runs the host self-test on the runner. "watch" runs on a GitHub-hosted
-# runner and waits for ping. If ping fails, or doesn't start within
-# max-wait-minutes, watch opens an issue in this repo (or comments on the open
-# one) and fails, so the run is also marked failed. When ping passes again, the
-# open issue is closed. No credentials beyond the job's GITHUB_TOKEN.
-#
-# A runner registered to another org is a separate registration: call this
-# workflow from a scheduled workflow in a repo of that org, pinned to a release
-# tag:
+# Call it from a repo in each org that has a runner registered:
 #
 #   on: {schedule: [{cron: "17 6 * * 1"}], workflow_dispatch: {}}
 #   jobs:

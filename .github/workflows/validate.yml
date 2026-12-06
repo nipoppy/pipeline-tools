@@ -1,21 +1,11 @@
-# Reusable workflow: validate the pipelines in a pipeline repo.
-#
-# On pull requests it checks the pipelines changed since the PR base; on other
-# events (schedule, workflow_dispatch) it checks every pipeline. It uploads the
-# JSON report and the Markdown summary as an artifact, and posts or updates one
-# comment on the PR when the PR comes from the same repo. Fork PRs get the job
-# summary only.
-#
-# Call it from a pull_request workflow, pinned to a release tag:
+# Reusable workflow: validate the pipelines changed by a pull request, or every
+# pipeline on other events.
 #
 #   on: {pull_request: {}, schedule: [{cron: "17 5 * * 1"}], workflow_dispatch: {}}
 #   jobs:
 #     validate:
 #       uses: nipoppy/pipeline-tools/.github/workflows/validate.yml@vX.Y.Z
 #       permissions: {contents: read, pull-requests: write}
-#
-# The repo's files are read as data; the simulation tier renders commands and
-# runs no container.
 name: validate
 
 on:
@@ -30,7 +20,7 @@ on:
         type: string
         default: ""
       tiers:
-        description: "Comma-separated tiers to run. End-to-end and publication have their own workflows, e2e.yml and publish.yml. Default: static,simulation."
+        description: "Comma-separated tiers to run. Default: static,simulation."
         type: string
         default: static,simulation
       config-dir:
