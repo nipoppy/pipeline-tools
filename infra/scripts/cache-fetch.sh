@@ -23,6 +23,8 @@ source "${BASH_SOURCE[0]%/*}/common.sh"
 require_user "$CACHE_USER"
 umask 022
 export HOME=$CACHE_ROOT/.home PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8
+# The caller's directory (the job's) isn't readable by this user, and find fails there.
+cd / || exit 1
 
 exec 8<"$CACHE_LOCK_FILE" || die "can't open $CACHE_LOCK_FILE"
 flock -w 3600 8 || die "timed out waiting for the cache lock"
