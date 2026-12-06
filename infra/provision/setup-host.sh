@@ -3,9 +3,11 @@
 # Idempotent: re-run it after pulling a new pipeline-tools version to update
 # the host scripts. Runner registration is separate (install-runner.sh).
 #
-# Usage: setup-host.sh [--volume DEVICE]
-#   --volume  block device for /srv/nipoppy-pipelines-e2e-runner (e.g. /dev/vdb). Formatted
-#             as ext4 only if it has no filesystem yet.
+# Usage: setup-host.sh [--volume DEVICE] [--freesurfer-license FILE]
+#   --volume              block device for /srv/nipoppy-pipelines-e2e-runner (e.g. /dev/vdb).
+#                         Formatted as ext4 only if it has no filesystem yet.
+#   --freesurfer-license  FreeSurfer license file to install, or to replace the
+#                         installed one with. Default: keep the installed license.
 set -euo pipefail
 infra=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
 # shellcheck source=../scripts/common.sh
@@ -15,13 +17,16 @@ require_user root
 VOLUME_MOUNT=/srv/nipoppy-pipelines-e2e-runner
 LICENSES_SRC=$VOLUME_MOUNT/licenses
 
-volume=""
+volume="" license=""
 while [[ $# -gt 0 ]]; do
     case $1 in
         --volume) volume=$2; shift 2 ;;
+        --freesurfer-license) license=$2; shift 2 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
+[[ -z $license || (-f $license && -s $license) ]] ||
+    die "--freesurfer-license: $license isn't a non-empty file"
 
 # shellcheck source=/dev/null
 source /etc/os-release
@@ -117,6 +122,10 @@ install -d -m 0755 -o "$CACHE_USER" -g "$CACHE_USER" \
 install -d -m 0700 -o "$CACHE_USER" -g "$CACHE_USER" "$CACHE_ROOT/.home"
 install -d -m 0750 -o root -g "$JOB_USER" "$LICENSES_SRC"
 install -d -m 0700 -o "$JOB_USER" -g "$JOB_USER" "$JOBS_ROOT"
+if [[ -n $license ]]; then
+    install -m 0640 -o root -g "$JOB_USER" "$license" "$LICENSES_SRC/freesurfer.txt"
+    log "installed the FreeSurfer license"
+fi
 
 # Read-only bind mounts: the paths jobs and setup.yml variables use.
 declare -A mounts=(
@@ -233,5 +242,5 @@ log "running the self-test"
 if sudo -n -u "$JOB_USER" "$PC_LIB/self-test.sh"; then
     log "host ready"
 else
-    log "self-test failed; a missing FreeSurfer license is expected until it's installed (see infra/README.md)"
+    log "self-test failed; a missing FreeSurfer license is expected until it's installed with --freesurfer-license"
 fi

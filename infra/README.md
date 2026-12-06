@@ -66,11 +66,11 @@ The trusted code on the runner is restricted twice. The runner group allows only
 
    ```console
    git clone --branch <tag> https://github.com/nipoppy/pipeline-tools.git /usr/local/src/pipeline-tools
-   /usr/local/src/pipeline-tools/infra/provision/setup-host.sh --volume /dev/vdb
+   /usr/local/src/pipeline-tools/infra/provision/setup-host.sh --volume /dev/vdb --freesurfer-license /path/to/license.txt
    ```
 
-   It never reformats a volume that already has a filesystem.
-3. Install the FreeSurfer license (see below), then edit `/etc/pipeline-tools/host.conf` and `registry-allowlist` if needed.
+   It never reformats a volume that already has a filesystem. Without `--freesurfer-license`, install the license later (see below).
+3. Edit `/etc/pipeline-tools/host.conf` and `registry-allowlist` if needed.
 4. Check the host: `sudo -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh`.
 
 ## Runner registration
@@ -119,10 +119,11 @@ To clear a cache by hand, wait until no job runs and `rm -rf` the entries under 
 It is the only secret, and it is never in GitHub. Only `e2e-job` and root can read it.
 
 ```console
-install -m 0640 -o root -g e2e-job /path/to/new/license.txt /srv/nipoppy-pipelines-e2e-runner/licenses/freesurfer.txt
+/usr/local/src/pipeline-tools/infra/provision/setup-host.sh --freesurfer-license /path/to/new/license.txt
 shred -u /path/to/new/license.txt
-sudo -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh
 ```
+
+`setup-host.sh` ends with the self-test.
 
 ## Updating and rebuilding
 
