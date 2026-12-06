@@ -1,6 +1,6 @@
 # Reusable workflow: run the end-to-end tier on the self-hosted VM runner.
 #
-# Call it from a maintainer-triggered workflow (workflow_dispatch, an "e2e"
+# Call it from a maintainer-triggered workflow (workflow_dispatch, a pull request
 # label, or "/e2e" on a community request issue), pinned to a release tag:
 #
 #   jobs:
@@ -69,7 +69,7 @@ jobs:
             fail "pull requests from forks never run end-to-end ($PR_HEAD_REPO)"
           fi
           if [[ $EVENT_NAME == issue_comment ]]; then
-            [[ -z $COMMENT_ON_PR ]] || fail "/e2e works on community request issues, not on pull requests; use the e2e label"
+            [[ -z $COMMENT_ON_PR ]] || fail "/e2e works on community request issues, not on pull requests; use a label instead"
             case $COMMENT_ASSOCIATION in
               OWNER | MEMBER | COLLABORATOR) ;;
               *) fail "/e2e comments from $COMMENT_ASSOCIATION users are ignored" ;;
