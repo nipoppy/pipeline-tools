@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import os
 import re
+import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from nipoppy_pipeline_tools.bundle import Bundle
@@ -193,8 +195,33 @@ def _execution(bundle: Bundle, ctx: CheckContext) -> run.Execution:
     )
     execution = run.Execution(work_dir=work_dir, log_dir=log_dir, extras=ctx.extras)
     cache[key] = execution
-    _execute(execution, bundle, ctx, setup, digest)
+    progress = _progress_printer(bundle)
+    progress(f"image {digest}")
+    _execute(execution, bundle, ctx, setup, digest, progress)
+    if execution.error is not None:
+        progress(f"didn't run: {execution.error}")
+    elif execution.blocked:
+        progress("a simulation failed, so nothing ran for real")
     return execution
+
+
+def _progress_printer(bundle: Bundle) -> Callable[[str], None]:
+    """Return a function that prints a progress line about ``bundle`` to stderr."""
+    prefix = f"[end-to-end] {bundle.pipeline_name} {bundle.pipeline_version}:"
+
+    def progress(message: str) -> None:
+        print(f"{prefix} {message}", file=sys.stderr, flush=True)
+
+    return progress
+
+
+def _outcome(result: run.ProcessRun) -> str:
+    """Return the exit code, runtime and peak memory of ``result`` as text."""
+    ended = "timed out" if result.timed_out else f"exit code {result.exit_code}"
+    return (
+        f"{ended} after {result.runtime_seconds / 60:.1f} min, "
+        f"peak memory {result.peak_memory_mb / 1024:.1f} GB"
+    )
 
 
 def _setup(bundle: Bundle, ctx: CheckContext) -> EndToEndSetup:
@@ -215,8 +242,12 @@ def _execute(
     ctx: CheckContext,
     setup: EndToEndSetup,
     digest: str,
+    progress: Callable[[str], None],
 ) -> None:
-    """Fetch, build the study, simulate, run and track; fill ``execution``."""
+    """Fetch, build the study, simulate, run and track; fill ``execution``.
+
+    Calls ``progress`` with a message at each stage.
+    """
     data = setup.data
     execution.extras.update(
         dataset=f"{data.type}:{data.dataset_id}@{data.dataset_version}",
@@ -227,6 +258,7 @@ def _execute(
         execution.extras["session_id"] = setup.session_id
     timeout = _timeout_minutes(bundle, ctx) * 60
     image_args, dataset_args = inputs.fetch_args(setup, digest)
+    progress(f"fetching the image and {' '.join(dataset_args)}")
     try:
         sif = run.cache_fetch(*image_args)
         dataset_root = run.cache_fetch(*dataset_args)
@@ -236,6 +268,7 @@ def _execute(
     pipeline_setup = ctx.config.setup.for_pipeline(
         bundle.pipeline_name, bundle.pipeline_version
     )
+    progress("creating the study")
     try:
         study = run.create_study(
             bundle,
@@ -261,11 +294,14 @@ def _execute(
         return
 
     for step in names:
-        execution.simulations[step] = run.run_logged(
+        progress(f"step {step}: simulating every participant and session")
+        result = run.run_logged(
             run.nipoppy_args("process", study.root, bundle, step, "--simulate"),
             execution.log_dir / f"simulate-{step}.log",
             timeout,
         )
+        execution.simulations[step] = result
+        progress(f"step {step}: simulation {_outcome(result)}")
     if any(r.exit_code != 0 for r in execution.simulations.values()):
         execution.blocked = True
         return
@@ -281,6 +317,7 @@ def _execute(
                 execution.error = f"Step {step} has overrides but no invocation file."
                 return
             undo = run.merge_invocation(study.bundle_dir / invocation_file, overrides)
+        progress(f"step {step}: running {' '.join(run.participant_args(setup))}")
         try:
             result = run.run_logged(
                 run.nipoppy_args(
@@ -293,6 +330,7 @@ def _execute(
             if undo is not None:
                 undo()
         execution.runs[step] = result
+        progress(f"step {step}: {_outcome(result)}")
         steps_extra[step] = StepRun(
             exit_code=result.exit_code,
             runtime_seconds=result.runtime_seconds,
@@ -305,6 +343,7 @@ def _execute(
     for step in names:
         if study.steps[step].tracker_paths is None:
             continue
+        progress(f"step {step}: tracking")
         result = run.run_logged(
             run.nipoppy_args(
                 "track-processing",
@@ -323,6 +362,7 @@ def _execute(
             )
         else:
             execution.tracker[step] = run.read_status(study, bundle, step, setup)
+        progress(f"step {step}: tracker status {execution.tracker[step]}")
     tracked = [p for s in names for p in study.steps[s].tracker_paths or []]
     if execution.tracker:
         execution.untracked = run.untracked_files(study.output_dir, tracked)

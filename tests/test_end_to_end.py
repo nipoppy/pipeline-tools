@@ -615,3 +615,25 @@ class TestSlurmResources:
         merged = SlurmResources(cpus=8).merged_over(defaults)
         assert (merged.mem, merged.cpus, merged.time) == ("16G", 8, "12:00:00")
         assert merged.time_minutes == 720
+
+
+class TestProgress:
+    def test_lines_on_stderr(self, tmp_path, repo, fake_root, capsys):
+        run(tmp_path, repo)
+        lines = capsys.readouterr().err.splitlines()
+        assert all(line.startswith("[end-to-end] tool 1.0.0: ") for line in lines)
+        text = "\n".join(lines)
+        for expected in (
+            f"image {DIGEST}",
+            "fetching the image and openneuro ds000001 1.0.0 01 01",
+            "step default: simulation exit code 0 after",
+            "step default: running --participant-id 01 --session-id 01",
+            "step default: exit code 0 after",
+            "step default: tracker status SUCCESS",
+        ):
+            assert expected in text
+
+    def test_fetch_failure_reported(self, tmp_path, repo, fake_root, capsys):
+        (fake_root / "cache-fetch.sh").write_text("#!/bin/sh\necho no >&2\nexit 3\n")
+        run(tmp_path, repo)
+        assert "didn't run: Couldn't fetch inputs" in capsys.readouterr().err
