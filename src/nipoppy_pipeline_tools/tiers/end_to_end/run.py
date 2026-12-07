@@ -346,7 +346,9 @@ def create_study(
         bundle_dir = layout.get_dpath_pipeline_bundle(
             PipelineTypeEnum.PROCESSING, bundle.pipeline_name, bundle.pipeline_version
         )
-        override = _link_container(study_root, bundle, layout.dpath_containers, sif)
+        override = _link_container(
+            bundle_dir / CONFIG_FILENAME, bundle, layout.dpath_containers, sif
+        )
         if override is not None:
             _set_container_file(bundle_dir / CONFIG_FILENAME, sif)
         return Study(
@@ -362,17 +364,29 @@ def create_study(
 
 
 def _link_container(
-    study_root: Path, bundle: Bundle, containers: Path, sif: Path
+    fpath_config: Path, bundle: Bundle, containers: Path, sif: Path
 ) -> str | None:
-    """Link ``sif`` where ``bundle``'s ``CONTAINER_INFO.FILE`` points.
+    """Link ``sif`` where ``CONTAINER_INFO.FILE`` in ``fpath_config`` points.
 
-    Returns None once linked, or the reason it can't be: the file isn't set, or
+    Returns None once linked, or the reason it can't be: the file isn't set,
+    uses other placeholders than the containers folder, name and version, or
     isn't under ``containers``, which must be a directory of the study.
     """
-    file = _runner(study_root, bundle).pipeline_config.CONTAINER_INFO.FILE
-    if file is None:
+    file = (load_json(fpath_config, allow_json5=True).get("CONTAINER_INFO") or {}).get(
+        "FILE"
+    )
+    if not isinstance(file, str) or not file:
         return "CONTAINER_INFO.FILE isn't set"
-    link = Path(file)
+    # Filled in as Nipoppy documents them for pipeline configs, without its
+    # Python API.
+    resolved = (
+        file.replace("[[NIPOPPY_DPATH_CONTAINERS]]", str(containers))
+        .replace("[[PIPELINE_NAME]]", bundle.pipeline_name)
+        .replace("[[PIPELINE_VERSION]]", bundle.pipeline_version)
+    )
+    if "[[" in resolved:
+        return f"CONTAINER_INFO.FILE ({file}) uses other placeholders"
+    link = Path(resolved)
     if (
         containers.is_symlink()
         or not containers.is_dir()

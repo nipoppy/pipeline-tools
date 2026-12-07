@@ -284,21 +284,27 @@ class TestPassingRun:
         image = containers / "tool_1.0.0.sif"
         assert image.is_symlink() and image.readlink() == fake_root / "image.sif"
 
+    @pytest.mark.parametrize(
+        ("file", "reason"),
+        [
+            ("/elsewhere/tool.sif", "isn't in the study's containers folder"),
+            ("[[NIPOPPY_DPATH_ROOT]]/tool.sif", "uses other placeholders"),
+            ("[[NIPOPPY_DPATH_CONTAINERS]]/../tool.sif", "isn't in the study's"),
+        ],
+    )
     def test_container_file_outside_the_study_is_replaced(
-        self, tmp_path, repo, fake_root, capsys
+        self, tmp_path, repo, fake_root, capsys, file, reason
     ):
         bundle = make_bundle(repo)
         config = json.loads((bundle.path / "config.json").read_text())
-        config["CONTAINER_INFO"]["FILE"] = "/elsewhere/tool.sif"
+        config["CONTAINER_INFO"]["FILE"] = file
         (bundle.path / "config.json").write_text(json.dumps(config))
         result = run_tier(Tier.END_TO_END, bundle, make_ctx(tmp_path, bundle))
         assert result.status == TierStatus.PASSED, result.findings
         assert {c["container"] for c in calls(fake_root)} == {
             str(fake_root / "image.sif")
         }
-        assert "(/elsewhere/tool.sif) isn't in the study's containers folder" in (
-            capsys.readouterr().err
-        )
+        assert f"({file}) {reason}" in capsys.readouterr().err
 
     def test_simulate_all_then_real_run_then_tracker(self, tmp_path, repo, fake_root):
         run(tmp_path, repo)
