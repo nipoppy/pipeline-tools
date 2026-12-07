@@ -82,6 +82,22 @@ valid_pipeline() {
     [[ /$b/ != */../* && /$b/ != */./* && $b != *//* ]]
 }
 
+# A Slurm end-to-end job id, as printed by stage, e.g.
+# job.20261207_1030-mriqc-24.0.2.Gwr7FKdrqZ: local start time, the pipeline's
+# directory name, a random string.
+# shellcheck disable=SC2034  # used by the scripts that source this file
+JOB_ID_PATTERN='^job\.[0-9]{8}_[0-9]{4}-[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\.[A-Za-z0-9]{10}$'
+
+# Print the label of PIPELINE in a job id: its directory name, or zenodo-<id>.
+job_label() {
+    local label=${1##*/}
+    [[ $1 == zenodo:* ]] && label=zenodo-${1#zenodo:}
+    label=${label//[^A-Za-z0-9._+-]/-}
+    while [[ $label == [._+-]* ]]; do label=${label:1}; done
+    label=${label:0:64}
+    printf '%s\n' "${label:-pipeline}"
+}
+
 valid_minutes() {
     [[ $1 =~ ^[0-9]+$ ]] && ((10#$1 >= 1 && 10#$1 <= 4320))
 }

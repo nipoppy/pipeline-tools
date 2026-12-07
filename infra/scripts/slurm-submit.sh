@@ -130,7 +130,7 @@ job=$(tar -C "$input" -cf - . |
     before_deadline stage --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "$pipeline") ||
     rc=$?
 [[ $rc -eq 0 ]] || { job=""; failed "$rc" "stage failed"; }
-[[ $job =~ ^job\.[A-Za-z0-9]{10}$ ]] || { job=""; die "unexpected answer to stage"; }
+[[ $job =~ $JOB_ID_PATTERN ]] || { job=""; die "unexpected answer to stage"; }
 log "staged $job on $SLURM_HOST"
 
 before_deadline prefetch "$job" </dev/null >&2 || failed "$?" "prefetch failed"
