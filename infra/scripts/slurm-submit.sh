@@ -17,8 +17,11 @@ set -euo pipefail
 # shellcheck source=common.sh
 source "${BASH_SOURCE[0]%/*}/common.sh"
 
+# No BatchMode: it turns off keyboard-interactive, and Alliance robot nodes
+# accept an automation key only after a keyboard-interactive step that asks
+# nothing.
 cluster=(
-    ssh -F none -i "$SLURM_KEY" -o IdentitiesOnly=yes -o BatchMode=yes
+    ssh -F none -i "$SLURM_KEY" -o IdentitiesOnly=yes
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SLURM_KNOWN_HOSTS"
     -o ConnectTimeout=30 -o ServerAliveInterval=60 -o ServerAliveCountMax=5
     "$SLURM_USER@$SLURM_HOST"
