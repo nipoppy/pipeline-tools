@@ -425,7 +425,12 @@ def _run(
             )
         except (NotImplementedError, FileNotFoundError) as error:
             raise SetupError(f"Reference for {bundle.path}: {error}") from None
-        bundle_work_dir = work_dir / _work_dir_name(bundle, bundle_paths[bundle.path])
+        # One pipeline uses the work directory itself.
+        bundle_work_dir = (
+            work_dir
+            if len(selected) == 1
+            else work_dir / _work_dir_name(bundle, bundle_paths[bundle.path])
+        )
         bundle_work_dir.mkdir(parents=True, exist_ok=True)
         ctx = CheckContext(
             repo_root=repo_root,

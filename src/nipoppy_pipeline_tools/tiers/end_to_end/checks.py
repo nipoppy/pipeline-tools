@@ -190,11 +190,7 @@ def _execution(bundle: Bundle, ctx: CheckContext) -> run.Execution:
     if ctx.work_dir is None:
         raise SkipTier("No work directory was given.")
     work_dir = Path(ctx.work_dir)
-    log_dir = (
-        work_dir
-        / run.LOGS_DIRNAME
-        / f"{bundle.pipeline_name}-{bundle.pipeline_version}"
-    )
+    log_dir = work_dir / run.LOGS_DIRNAME
     execution = run.Execution(work_dir=work_dir, log_dir=log_dir, extras=ctx.extras)
     cache[key] = execution
     progress = _progress_printer(bundle)
@@ -278,9 +274,7 @@ def _execute(
             run.mounted_variables(pipeline_setup.variables),
             dataset_root,
             sif,
-            execution.work_dir
-            / run.END_TO_END_DIRNAME
-            / f"{bundle.pipeline_name}-{bundle.pipeline_version}",
+            execution.work_dir / run.STUDY_DIRNAME,
         )
     except Exception as error:
         execution.error = f"Couldn't create the study: {run.describe(error)}"

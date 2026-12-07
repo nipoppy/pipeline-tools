@@ -50,7 +50,7 @@ CACHE_FETCH_ENV = "PIPELINE_TOOLS_CACHE_FETCH"
 MOUNT_ROOT_ENV = "PIPELINE_TOOLS_MOUNT_ROOT"
 # Last line of a step log when Nipoppy wrote no log file during the step.
 MISSING_NIPOPPY_LOGS = "[pipeline-tools] no Nipoppy log files under"
-END_TO_END_DIRNAME = "end_to_end"
+STUDY_DIRNAME = "study"
 LOGS_DIRNAME = "logs"
 # Seconds between SIGTERM and SIGKILL when a step times out.
 TERMINATE_GRACE_SECONDS = 30
@@ -201,17 +201,21 @@ def _copy_changed_logs(
 ) -> int:
     """Copy the files under ``directory`` that are new or changed since ``before``.
 
-    They go into ``target``, with their paths relative to ``directory``. Returns
-    the number of files copied.
+    They go into ``target``, with their paths relative to the deepest directory
+    they all share, e.g. ``target/x.log`` for one file in ``nipoppy/process/a/``.
+    Returns the number of files copied.
     """
-    copied = 0
-    for path, state in _log_files(directory).items():
-        if before.get(path) != state:
-            copy = target / path.relative_to(directory)
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, copy)
-            copied += 1
-    return copied
+    changed = [
+        p for p, state in _log_files(directory).items() if before.get(p) != state
+    ]
+    if not changed:
+        return 0
+    shared = Path(os.path.commonpath([p.parent for p in changed]))
+    for path in changed:
+        copy = target / path.relative_to(shared)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, copy)
+    return len(changed)
 
 
 def run_logged(

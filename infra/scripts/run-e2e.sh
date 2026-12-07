@@ -3,7 +3,8 @@
 # (e2e-job) through sudo, started by submit.sh while it holds the end-to-end lock.
 #
 # stdin:  tar with repo/ and optionally config/
-# stdout: tar with report.json, logs/ and run-info.txt
+# stdout: tar with report.json, run-info.txt and the work dir's logs (logs/,
+#         study/.../logs/)
 # stderr: progress and the CLI's own output
 #
 # Usage: run-e2e.sh --pipeline-tools SPEC --timeout-minutes N -- PIPELINE
@@ -45,7 +46,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM INT HUP
 
-mkdir -p "$job"/{input,out/logs,work,home,tmp,cache/uv,cache/apptainer}
+mkdir -p "$job"/{input,out,work,home,tmp,cache/uv,cache/apptainer}
 tar -C "$job/input" -xf - --no-same-owner --no-same-permissions
 [[ -d $job/input/repo ]] || die "input has no repo/"
 
@@ -97,11 +98,12 @@ set -e
 [[ $rc -eq 124 ]] && log "timed out after $minutes minutes"
 
 # --- Collect logs and run info ---------------------------------------------------
-# Log files and anything under a logs/ directory of the work dir, size-capped.
+# Log files and anything under a logs/ directory of the work dir, size-capped,
+# at the same paths as in the work dir, which the report's paths are relative to.
 (
     cd "$job/work"
     find . -type f -size -"${LOG_MAX_MB}"M \( -path '*/logs/*' -o -name '*.log' \) \
-        -exec cp --parents -t "$job/out/logs" -- {} + 2>/dev/null || true
+        -exec cp --parents -t "$job/out" -- {} + 2>/dev/null || true
 )
 {
     echo "pipeline_tools=$spec"

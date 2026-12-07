@@ -3,7 +3,8 @@
 # wrapper.sh; Slurm runs a copy of this file, so the install directory is passed
 # in.
 #
-# Writes JOB_DIR/out (report.json, logs/, run-info.txt; Slurm adds slurm.log)
+# Writes JOB_DIR/out (report.json, run-info.txt, the work dir's logs: logs/,
+# study/.../logs/; Slurm adds slurm.log)
 # and, last, JOB_DIR/exit-code with the CLI's exit code (124 if it timed out).
 #
 # Usage: job.sh PC_LIB JOB_ID TIME_MINUTES
@@ -32,7 +33,7 @@ trap 'rc=143; exit 143' TERM INT HUP
 # Stop before Slurm's time limit, so the logs and run info are still written.
 run_minutes=$((10#$slurm_minutes > 20 ? 10#$slurm_minutes - 10 : 10#$slurm_minutes / 2 + 1))
 tmp=${SLURM_TMPDIR:-$job/tmp}
-mkdir -p "$job"/{out/logs,work,home,tmp,cache/apptainer} "$tmp"
+mkdir -p "$job"/{out,work,home,tmp,cache/apptainer} "$tmp"
 
 base_env=(
     "HOME=$job/home"
@@ -75,11 +76,12 @@ rc=$?
 set -e
 [[ $rc -eq 124 ]] && log "timed out after $run_minutes minutes"
 
-# Log files and anything under a logs/ directory of the work dir, size-capped.
+# Log files and anything under a logs/ directory of the work dir, size-capped,
+# at the same paths as in the work dir, which the report's paths are relative to.
 (
     cd "$job/work"
     find . -type f -size -"${LOG_MAX_MB}"M \( -path '*/logs/*' -o -name '*.log' \) \
-        -exec cp --parents -t "$job/out/logs" -- {} + 2>/dev/null || true
+        -exec cp --parents -t "$job/out" -- {} + 2>/dev/null || true
 )
 cp -- "$job/inputs.json" "$job/out/" 2>/dev/null || true
 {

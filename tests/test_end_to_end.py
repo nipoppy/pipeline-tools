@@ -277,7 +277,7 @@ class TestPassingRun:
             assert call["container"] == (
                 "[[NIPOPPY_DPATH_CONTAINERS]]/[[PIPELINE_NAME]]_[[PIPELINE_VERSION]].sif"
             )
-        study = tmp_path / "work" / "end_to_end" / "tool-1.0.0"
+        study = tmp_path / "work" / "study"
         assert (study / "bids").resolve() == (fake_root / "dataset").resolve()
         containers = study / "containers"
         assert containers.is_dir() and not containers.is_symlink()
@@ -330,7 +330,7 @@ class TestPassingRun:
         step = extras["steps"]["default"]
         assert step["exit_code"] == 0
         assert step["runtime_seconds"] >= 0 and step["peak_memory_mb"] > 0
-        assert step["log_path"] == "logs/tool-1.0.0/default.log"
+        assert step["log_path"] == "logs/default.log"
         assert step["invocation_overrides"] == {}
         assert (
             (tmp_path / "work" / step["log_path"]).read_text().startswith("nipoppy log")
@@ -427,8 +427,8 @@ class TestLogPlaceholders:
         result = run(tmp_path, repo)
         findings = by_id(result, "end-to-end/log-placeholders")
         assert {f.subject for f in findings} == {
-            "logs/tool-1.0.0/default.log",
-            "logs/tool-1.0.0/tracker-default.log",
+            "logs/default.log",
+            "logs/tracker-default.log",
         }
         finding = findings[0]
         assert "[[NIPOPPY_DPATH_BIDS]]" in finding.message
@@ -549,7 +549,10 @@ def test_nipoppy_writes_its_logs_where_they_are_copied_from(tmp_path, monkeypatc
         log = logs / f"{name}.log"
         result = e2e_run.run_logged(args, log, 300, nipoppy_logs)
         assert result.exit_code == 0, log.read_text()
-        return sorted((logs / f"nipoppy-{name}").rglob("*.log"))
+        copies = sorted((logs / f"nipoppy-{name}").rglob("*.log"))
+        # Nipoppy writes one file per run, so its folders are flattened away.
+        assert all(c.parent == logs / f"nipoppy-{name}" for c in copies)
+        return copies
 
     assert nipoppy("simulate-default", "process", "--simulate")
     assert nipoppy("default", "process", *participant)
@@ -593,7 +596,7 @@ class TestMountRoot:
     def test_study_gets_moved_paths(self, tmp_path, repo, fake_root, monkeypatch):
         monkeypatch.setenv(e2e_run.MOUNT_ROOT_ENV, "/cluster/cache")
         run(tmp_path, repo)
-        study = tmp_path / "work" / "end_to_end" / "tool-1.0.0"
+        study = tmp_path / "work" / "study"
         config = DatasetLayout(dpath_root=study).fpath_config.read_text()
         assert "/cluster/cache/licenses/l.txt" in config
         assert "/opt/pipeline-tools" not in config

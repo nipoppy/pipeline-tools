@@ -51,7 +51,7 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 | `slurm-job-id` | submit | |
 | `out/` | job | `report.json`, `logs/`, `run-info.txt`, `inputs.json`; Slurm writes `slurm.log` |
 | `exit-code` | job | The CLI's exit code, written last (124: timed out, 143: killed) |
-| `work/<pipeline path, / as _>/` | job | The tool's work directory: the Nipoppy study under `end_to_end/<name>-<version>/`, the step logs under `logs/`. Not sent back |
+| `work/` | job | The tool's work directory: the Nipoppy study in `study/`, the step logs in `logs/`. Its log files are copied to `out/` at the same paths |
 | `home/`, `tmp/`, `cache/` | job | Scratch, not sent back |
 
 The directory stays after `results`, so the full study can be inspected on the cluster. The next `stage` deletes job directories older than `JOB_MAX_AGE_DAYS` (default 30).
