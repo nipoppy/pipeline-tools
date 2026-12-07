@@ -25,6 +25,13 @@ TOOLS_REQUIREMENTS="openneuro-py templateflow"
 TEMPLATEFLOW_PREFETCH="all"
 UV_VERSION=""
 ALLOWED_WORKFLOWS=""
+E2E_BACKEND=local                         # local: run on this host; slurm: on a cluster
+SLURM_HOST=""                             # the cluster's robot node
+SLURM_USER=""                             # the cluster account
+SLURM_POLL_SECONDS=60
+
+# shellcheck source=lib.sh
+source "${BASH_SOURCE[0]%/*}/lib.sh"
 
 if [[ -r /etc/pipeline-tools/host.conf ]]; then
     # shellcheck source=../config/host.conf.example
@@ -34,18 +41,11 @@ fi
 LOCK_FILE=$LOCK_DIR/e2e.lock          # one heavy job at a time
 CACHE_LOCK_FILE=$LOCK_DIR/cache.lock  # cache writes vs prune
 REGISTRY_ALLOWLIST=/etc/pipeline-tools/registry-allowlist
+SLURM_KEY=/etc/pipeline-tools/ssh/id_ed25519-cc_robot  # readable by RUNNERS_GROUP only
+SLURM_KNOWN_HOSTS=/etc/pipeline-tools/ssh/known_hosts
+TOOLS_VENV=$PC_LIB/venv                 # openneuro-py and templateflow
+TOOLS_PATH=/usr/local/bin:/usr/bin:/bin  # PATH of cache-fetch.sh
 LICENSE_FILE=$MOUNT_ROOT/licenses/freesurfer.txt
-
-log() { printf '[%s] %s\n' "${0##*/}" "$*" >&2; }
-
-die() {
-    log "error: $1"
-    exit "${2:-2}"
-}
-
-require_user() {
-    [[ $(id -un) == "$1" ]] || die "must run as $1, not $(id -un)"
-}
 
 # True if some process holds the end-to-end lock. Reads /proc/locks, so it
 # works for users that can't open the lock file.
@@ -82,24 +82,4 @@ wipe_dir_contents() {
     [[ -d $dir && $dir == /* && $dir != / ]] || return 0
     chmod -R u+rwX -- "$dir" 2>/dev/null || true
     find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
-}
-
-# --- Input validation ---------------------------------------------------------
-
-# A PyPI release (PEP 440 subset) or a 40-character commit SHA.
-valid_pipeline_tools_spec() {
-    [[ $1 =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]] ||
-        [[ $1 =~ ^[0-9a-f]{40}$ ]]
-}
-
-# A pipeline directory relative to the repo root without "..", or zenodo:<id>.
-valid_pipeline() {
-    local b=$1
-    [[ $b =~ ^zenodo:[0-9]+$ ]] && return 0
-    [[ $b =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ ]] || return 1
-    [[ /$b/ != */../* && /$b/ != */./* && $b != *//* ]]
-}
-
-valid_minutes() {
-    [[ $1 =~ ^[0-9]+$ ]] && ((10#$1 >= 1 && 10#$1 <= 4320))
 }

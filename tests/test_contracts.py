@@ -12,6 +12,7 @@ from nipoppy_pipeline_tools.bundle import (
     Bundle,
     bundle_files,
     discover_bundles,
+    relative_path,
     resolve_reference,
 )
 from nipoppy_pipeline_tools.catalog import (
@@ -573,7 +574,17 @@ class TestCli:
         assert result.exit_code == 0, result.output
         loaded = Report.read_json(report)
         assert loaded.git_dirty is None or isinstance(loaded.git_dirty, bool)
-        assert (work / "000").is_dir()
+        # One pipeline uses the work directory itself.
+        assert work.is_dir() and list(work.iterdir()) == []
+
+    def test_cli_work_dir_per_pipeline(self, bundle, tmp_path, registry):
+        other = make_bundle(tmp_path, version="2.0.0")
+        work = tmp_path / "work"
+        result = invoke("--repo-root", tmp_path, "--work-dir", work)
+        assert result.exit_code == 0, result.output
+        assert sorted(p.name for p in work.iterdir()) == [
+            relative_path(b.path, tmp_path).replace("/", "_") for b in (bundle, other)
+        ]
 
     def test_cli_reports_tiers_run_as_preconditions(self, bundle, tmp_path, registry):
         register_safety_checks()

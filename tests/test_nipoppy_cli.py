@@ -106,17 +106,36 @@ class TestRunNipoppy:
 
 
 class TestStudyCommands:
-    def test_init_pins_container_store_and_layout(self, commands, tmp_path):
-        study_root = tmp_path / "study"
-        store = tmp_path / "study-containers"
-        store.mkdir()
-        (store / "old.sif").touch()
-        nipoppy_cli.init_study(study_root, "--bids-source", "bids")
+    def test_init_pins_layout(self, commands, tmp_path):
+        nipoppy_cli.init_study(tmp_path / "study", "--bids-source", "bids")
         ([_, *args],) = commands
-        assert args[args.index("--container-store") + 1] == str(store)
+        assert "--container-store" not in args
         assert args[args.index("--layout") + 1] == str(nipoppy_cli.FPATH_DEFAULT_LAYOUT)
         assert args[-2:] == ["--bids-source", "bids"]
-        assert list(store.iterdir()) == []
+
+    @pytest.mark.parametrize("source", ["environment", "home .env", "study .env"])
+    def test_init_ignores_container_store(self, tmp_path, monkeypatch, source):
+        """Real Nipoppy: containers/ stays a directory of the study."""
+        store = tmp_path / "store"
+        store.mkdir()
+        study_root = tmp_path / "study"
+        home = tmp_path / "home"
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.delenv("NIPOPPY_CONTAINER_STORE", raising=False)
+        line = f"NIPOPPY_CONTAINER_STORE={store}\n"
+        if source == "environment":
+            monkeypatch.setenv("NIPOPPY_CONTAINER_STORE", str(store))
+        elif source == "home .env":
+            (home / ".nipoppy").mkdir(parents=True)
+            (home / ".nipoppy" / ".env").write_text(line)
+        else:
+            study_root.mkdir()
+            (study_root / ".env").write_text(line)
+            # nipoppy init refuses a non-empty directory without --force.
+        args = ("--force",) if source == "study .env" else ()
+        nipoppy_cli.init_study(study_root, *args)
+        containers = study_root / "containers"
+        assert containers.is_dir() and not containers.is_symlink()
 
     def test_install_pins_layout(self, commands):
         nipoppy_cli.install_pipeline(Path("study"), Path("bundle"))

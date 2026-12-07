@@ -1,25 +1,32 @@
 """Tests for the end-to-end tier, with a fake cache-fetch and a fake Nipoppy CLI."""
 
 import json
+import os
 import shutil
 import stat
 import sys
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
+from nipoppy.layout import DatasetLayout
+from pydantic import ValidationError
 
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG, SAFETY_CHECK_IDS
-from nipoppy_pipeline_tools.config import ChecksConfig, Setup
+from nipoppy_pipeline_tools.cli import main
+from nipoppy_pipeline_tools.config import ChecksConfig, Setup, SlurmResources
 from nipoppy_pipeline_tools.findings import Tier, TierResult, TierStatus
 from nipoppy_pipeline_tools.tiers import end_to_end as e2e
 from nipoppy_pipeline_tools.tiers.base import CheckContext
 from nipoppy_pipeline_tools.tiers.end_to_end import checks as e2e_checks
+from nipoppy_pipeline_tools.tiers.end_to_end import inputs as e2e_inputs
 from nipoppy_pipeline_tools.tiers.end_to_end import run as e2e_run
 from nipoppy_pipeline_tools.tiers.runner import run_tier
 from nipoppy_pipeline_tools.tiers.simulation import registry
 
 DATA = Path(__file__).parent / "data" / "simulation"
+TOOL_PATH = "pipelines/processing/tool-1.0.0"
 DIGEST = "docker.io/example/tool@sha256:" + "a" * 64
 E2E_IDS = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == Tier.END_TO_END}
 
@@ -266,9 +273,38 @@ class TestPassingRun:
         run(tmp_path, repo)
         for call in calls(fake_root):
             assert call["bids_is_symlink"]
-            assert call["container"] == str(fake_root / "image.sif")
-        study = tmp_path / "work" / "end_to_end" / "tool-1.0.0"
+            # The bundle's own value, as written.
+            assert call["container"] == (
+                "[[NIPOPPY_DPATH_CONTAINERS]]/[[PIPELINE_NAME]]_[[PIPELINE_VERSION]].sif"
+            )
+        study = tmp_path / "work" / "study"
         assert (study / "bids").resolve() == (fake_root / "dataset").resolve()
+        containers = study / "containers"
+        assert containers.is_dir() and not containers.is_symlink()
+        image = containers / "tool_1.0.0.sif"
+        assert image.is_symlink() and image.readlink() == fake_root / "image.sif"
+
+    @pytest.mark.parametrize(
+        ("file", "reason"),
+        [
+            ("/elsewhere/tool.sif", "isn't in the study's containers folder"),
+            ("[[NIPOPPY_DPATH_ROOT]]/tool.sif", "uses other placeholders"),
+            ("[[NIPOPPY_DPATH_CONTAINERS]]/../tool.sif", "isn't in the study's"),
+        ],
+    )
+    def test_container_file_outside_the_study_is_replaced(
+        self, tmp_path, repo, fake_root, capsys, file, reason
+    ):
+        bundle = make_bundle(repo)
+        config = json.loads((bundle.path / "config.json").read_text())
+        config["CONTAINER_INFO"]["FILE"] = file
+        (bundle.path / "config.json").write_text(json.dumps(config))
+        result = run_tier(Tier.END_TO_END, bundle, make_ctx(tmp_path, bundle))
+        assert result.status == TierStatus.PASSED, result.findings
+        assert {c["container"] for c in calls(fake_root)} == {
+            str(fake_root / "image.sif")
+        }
+        assert f"({file}) {reason}" in capsys.readouterr().err
 
     def test_simulate_all_then_real_run_then_tracker(self, tmp_path, repo, fake_root):
         run(tmp_path, repo)
@@ -294,7 +330,7 @@ class TestPassingRun:
         step = extras["steps"]["default"]
         assert step["exit_code"] == 0
         assert step["runtime_seconds"] >= 0 and step["peak_memory_mb"] > 0
-        assert step["log_path"] == "logs/tool-1.0.0/default.log"
+        assert step["log_path"] == "logs/default.log"
         assert step["invocation_overrides"] == {}
         assert (
             (tmp_path / "work" / step["log_path"]).read_text().startswith("nipoppy log")
@@ -391,8 +427,8 @@ class TestLogPlaceholders:
         result = run(tmp_path, repo)
         findings = by_id(result, "end-to-end/log-placeholders")
         assert {f.subject for f in findings} == {
-            "logs/tool-1.0.0/default.log",
-            "logs/tool-1.0.0/tracker-default.log",
+            "logs/default.log",
+            "logs/tracker-default.log",
         }
         finding = findings[0]
         assert "[[NIPOPPY_DPATH_BIDS]]" in finding.message
@@ -404,8 +440,9 @@ class TestLogPlaceholders:
 
 
 class TestRuntime:
-    def test_over_hpc_time_warns(self, tmp_path, repo, fake_root):
-        bundle = make_bundle(repo, hpc_time="0:00:00")
+    def test_over_hpc_time_warns(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv("FAKE_SLEEP", "1.5")
+        bundle = make_bundle(repo, hpc_time="0:01")
         ctx = make_ctx(tmp_path, bundle)
         result = run_tier(Tier.END_TO_END, bundle, ctx)
         [finding] = by_id(result, "end-to-end/runtime")
@@ -433,6 +470,95 @@ class TestRuntime:
         assert e2e_run.parse_hpc_time(value) == seconds
 
 
+def test_run_logged_strips_line_padding(tmp_path):
+    log = tmp_path / "step.log"
+    script = "print('a' + ' ' * 50); print('b\\t'); print('c', end='')"
+    result = e2e_run.run_logged([sys.executable, "-c", script], log, 60)
+    assert result.exit_code == 0
+    assert log.read_bytes() == b"a\nb\nc"
+    assert not log.with_name("step.log.partial").exists()
+
+
+def test_run_logged_copies_changed_nipoppy_logs(tmp_path):
+    logs = tmp_path / "study" / "logs"
+    (logs / "old").mkdir(parents=True)
+    (logs / "old" / "unchanged.log").write_text("before\n")
+    (logs / "old" / "appended.log").write_text("before\n")
+    script = (
+        "import pathlib, sys; logs = pathlib.Path(sys.argv[1]);"
+        "(logs / 'process').mkdir();"
+        "(logs / 'process' / 'new.log').write_text('new');"
+        "open(logs / 'old' / 'appended.log', 'a').write('after')"
+    )
+    log = tmp_path / "out" / "default.log"
+    e2e_run.run_logged([sys.executable, "-c", script, str(logs)], log, 60, logs)
+    copies = tmp_path / "out" / "nipoppy-default"
+    assert sorted(p.relative_to(copies).as_posix() for p in copies.rglob("*.log")) == [
+        "old/appended.log",
+        "process/new.log",
+    ]
+    assert (copies / "old" / "appended.log").read_text() == "before\nafter"
+
+
+def test_run_logged_notes_missing_nipoppy_logs(tmp_path):
+    log = tmp_path / "default.log"
+    e2e_run.run_logged([sys.executable, "-c", "pass"], log, 60, tmp_path / "logs")
+    missing = f"{e2e_run.MISSING_NIPOPPY_LOGS} {tmp_path / 'logs'}\n"
+    assert log.read_text() == missing
+    assert not (tmp_path / "nipoppy-default").exists()
+
+
+def test_nipoppy_writes_its_logs_where_they_are_copied_from(tmp_path, monkeypatch):
+    """Fail if Nipoppy moves the logs of process away from nipoppy_log_dir.
+
+    Runs the real Nipoppy, as the tier does, simulated and real, on a bundle
+    without a container.
+    """
+    # Nipoppy checks that the container command exists even when it isn't used.
+    (tmp_path / "bin").mkdir()
+    executable_file(tmp_path / "bin" / "apptainer", "#!/bin/sh\nexit 1\n")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    repo = tmp_path / "repo"
+    bundle_dir = make_bundle(repo).path
+    config = json.loads((bundle_dir / "config.json").read_text())
+    config["CONTAINER_INFO"] = {}
+    (bundle_dir / "config.json").write_text(json.dumps(config))
+    descriptor = json.loads((bundle_dir / "descriptor.json").read_text())
+    descriptor["command-line"] = descriptor["command-line"].replace("tool", "true", 1)
+    (bundle_dir / "descriptor.json").write_text(json.dumps(descriptor))
+    bundle = Bundle.from_dir(bundle_dir)
+    dataset = tmp_path / "dataset"
+    anat = dataset / "sub-01" / "ses-01" / "anat"
+    anat.mkdir(parents=True)
+    (anat / "sub-01_ses-01_T1w.nii.gz").write_bytes(b"")
+    (tmp_path / "image.sif").write_bytes(b"")
+    setup = make_ctx(tmp_path, bundle).config.setup.for_pipeline("tool", "1.0.0").e2e
+    study = e2e_run.create_study(
+        bundle,
+        setup,
+        {"LICENSE_FILE": str(tmp_path / "license.txt")},
+        dataset,
+        tmp_path / "image.sif",
+        tmp_path / "study",
+    )
+    participant = e2e_run.participant_args(setup)
+    nipoppy_logs = e2e_run.nipoppy_log_dir(study.root)
+    logs = tmp_path / "logs"
+
+    def nipoppy(name, command, *extra):
+        args = e2e_run.nipoppy_args(command, study.root, bundle, "default", *extra)
+        log = logs / f"{name}.log"
+        result = e2e_run.run_logged(args, log, 300, nipoppy_logs)
+        assert result.exit_code == 0, log.read_text()
+        copies = sorted((logs / f"nipoppy-{name}").rglob("*.log"))
+        # Nipoppy writes one file per run, so its folders are flattened away.
+        assert all(c.parent == logs / f"nipoppy-{name}" for c in copies)
+        return copies
+
+    assert nipoppy("simulate-default", "process", "--simulate")
+    assert nipoppy("default", "process", *participant)
+
+
 def test_read_only_dataset_is_not_modified(tmp_path, repo, fake_root):
     dataset = fake_root / "dataset"
     before = sorted(p.relative_to(dataset) for p in dataset.rglob("*"))
@@ -443,3 +569,275 @@ def test_read_only_dataset_is_not_modified(tmp_path, repo, fake_root):
         dataset.chmod(0o755)
     assert sorted(p.relative_to(dataset) for p in dataset.rglob("*")) == before
     assert result.status == TierStatus.PASSED, result.findings
+
+
+class TestMountRoot:
+    def test_variables_moved(self, monkeypatch):
+        monkeypatch.setenv(e2e_run.MOUNT_ROOT_ENV, "/cluster/cache/")
+        moved = e2e_run.mounted_variables(
+            {
+                "A": "/opt/pipeline-tools/licenses/l.txt",
+                "B": "/opt/pipeline-tools",
+                "C": "/opt/pipeline-toolsX/l.txt",
+                "D": "sloppy",
+            }
+        )
+        assert moved == {
+            "A": "/cluster/cache/licenses/l.txt",
+            "B": "/cluster/cache",
+            "C": "/opt/pipeline-toolsX/l.txt",
+            "D": "sloppy",
+        }
+
+    def test_unchanged_without_variable(self, monkeypatch):
+        monkeypatch.delenv(e2e_run.MOUNT_ROOT_ENV, raising=False)
+        variables = {"A": "/opt/pipeline-tools/licenses/l.txt"}
+        assert e2e_run.mounted_variables(variables) == variables
+
+    def test_study_gets_moved_paths(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv(e2e_run.MOUNT_ROOT_ENV, "/cluster/cache")
+        run(tmp_path, repo)
+        study = tmp_path / "work" / "study"
+        config = DatasetLayout(dpath_root=study).fpath_config.read_text()
+        assert "/cluster/cache/licenses/l.txt" in config
+        assert "/opt/pipeline-tools" not in config
+
+
+def write_inputs(tmp_path, monkeypatch, data) -> Path:
+    path = tmp_path / "inputs.json"
+    path.write_text(json.dumps(data))
+    monkeypatch.setenv(e2e_inputs.INPUTS_ENV, str(path))
+    return path
+
+
+class TestPrefetchedInputs:
+    def test_digest_from_inputs_file(self, tmp_path, repo, fake_root, monkeypatch):
+        other = "docker.io/example/tool@sha256:" + "c" * 64
+        write_inputs(
+            tmp_path,
+            monkeypatch,
+            {
+                "schema_version": 1,
+                "pipelines": {
+                    "pipelines/processing/tool-1.0.0": {"image_digest": other}
+                },
+            },
+        )
+        result = run(tmp_path, repo)
+        assert result.extras["image_digest"] == other
+        fetched = (fake_root / "fetch.log").read_text().splitlines()
+        assert fetched[0] == f"image docker://{other}"
+
+    def test_skip_reason_from_inputs_file(self, tmp_path, repo, fake_root, monkeypatch):
+        write_inputs(
+            tmp_path,
+            monkeypatch,
+            {
+                "schema_version": 1,
+                "pipelines": {},
+                "skipped": {"pipelines/processing/tool-1.0.0": "registry down"},
+            },
+        )
+        result = run(tmp_path, repo)
+        assert result.status == TierStatus.SKIPPED
+        assert "registry down" in result.skipped_reason
+
+    def test_unreadable_inputs_file(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv(e2e_inputs.INPUTS_ENV, str(tmp_path / "missing.json"))
+        result = run(tmp_path, repo)
+        assert result.status == TierStatus.SKIPPED
+        assert "inputs file" in result.skipped_reason
+
+
+def write_steps(bundle_dir: Path, steps: list[dict], hpc_files: dict) -> None:
+    """Give the bundle ``steps`` and write each HPC config in ``hpc_files``."""
+    config = json.loads((bundle_dir / "config.json").read_text())
+    command = {k: v for k, v in config["STEPS"][0].items() if k.endswith("_FILE")}
+    config["STEPS"] = [
+        {**{k: v for k, v in command.items() if k != "HPC_CONFIG_FILE"}, **step}
+        for step in steps
+    ]
+    (bundle_dir / "config.json").write_text(json.dumps(config))
+    for name, content in hpc_files.items():
+        (bundle_dir / name).write_text(json.dumps(content))
+
+
+FALLBACK = SlurmResources(mem="64G", cpus=8, time="12:00:00")
+
+
+class TestJobResources:
+    def test_exactly_hpc_json(self, repo):
+        bundle = make_bundle(repo)
+        (bundle.path / "hpc.json").write_text(
+            json.dumps({"TIME": "1:00:00", "CORES": "4", "MEMORY": "32G"})
+        )
+        slurm, source = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert (slurm.mem_mb, slurm.cpus, slurm.time_minutes) == (32768, 4, 60)
+        assert set(source.values()) == {"hpc.json"}
+
+    def test_steps_run_in_turn(self, repo):
+        bundle = make_bundle(repo)
+        write_steps(
+            bundle.path,
+            [
+                {"NAME": "a", "HPC_CONFIG_FILE": "a.json"},
+                {"NAME": "b", "HPC_CONFIG_FILE": "b.json"},
+            ],
+            {
+                "a.json": {"TIME": "1:00:00", "CORES": "2", "MEMORY": "48G"},
+                "b.json": {"TIME": "30", "CORES": 6, "MEMORY": "16000M"},
+            },
+        )
+        slurm, _ = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert (slurm.mem_mb, slurm.cpus, slurm.time_minutes) == (49152, 6, 90)
+        slurm, _ = e2e_inputs.job_resources(bundle.path, ["b"], FALLBACK)
+        assert (slurm.mem_mb, slurm.cpus, slurm.time_minutes) == (16000, 6, 30)
+
+    @pytest.mark.parametrize(
+        "hpc",
+        [
+            {"TIME": "[[TIME]]", "CORES": "", "MEMORY": "lots"},
+            {"ACCOUNT": "[[HPC_ACCOUNT_NAME]]"},
+            "not an object",
+        ],
+    )
+    def test_unusable_values_fall_back(self, repo, hpc):
+        bundle = make_bundle(repo)
+        (bundle.path / "hpc.json").write_text(json.dumps(hpc))
+        slurm, source = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert (slurm.mem_mb, slurm.cpus, slurm.time_minutes) == (65536, 8, 720)
+        assert set(source.values()) == {"setup.yml"}
+
+    @pytest.mark.parametrize("hpc_file", [None, "missing.json", "../hpc.json"])
+    def test_no_usable_hpc_config(self, repo, hpc_file):
+        bundle = make_bundle(repo)
+        write_steps(bundle.path, [{"HPC_CONFIG_FILE": hpc_file}], {})
+        (bundle.path.parent / "hpc.json").write_text(json.dumps({"TIME": "5"}))
+        slurm, source = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert slurm.time_minutes == 720
+        assert source["time"] == "setup.yml"
+
+    def test_mixed_sources(self, repo):
+        bundle = make_bundle(repo)
+        write_steps(
+            bundle.path,
+            [{"NAME": "a", "HPC_CONFIG_FILE": "a.json"}, {"NAME": "b"}],
+            {"a.json": {"TIME": "60"}},
+        )
+        slurm, source = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert slurm.time_minutes == 60 + 720
+        assert source["time"] == "hpc.json, setup.yml"
+
+
+class TestInputsFile:
+    def test_entry(self, tmp_path, repo, monkeypatch):
+        bundle = make_bundle(repo)
+        ctx = make_ctx(tmp_path, bundle, slurm={"mem": "32G", "time": "2:00:00"})
+        data = e2e_inputs.inputs_file(bundle, ctx)
+        entry = data["pipelines"]["pipelines/processing/tool-1.0.0"]
+        assert entry["image_digest"] == DIGEST
+        assert entry["image"] == ["image", f"docker://{DIGEST}"]
+        assert entry["dataset"] == ["openneuro", "ds000001", "1.0.0", "01", "01"]
+        # TIME from hpc.json wins; memory from e2e.slurm, CPUs from e2e_defaults.
+        assert entry["slurm"] == {"mem_mb": 32768, "cpus": 8, "time_minutes": 60}
+        assert entry["slurm_source"] == {
+            "mem": "setup.yml",
+            "cpus": "setup.yml",
+            "time": "hpc.json",
+        }
+        assert data["skipped"] == {}
+
+    def test_skipped(self, tmp_path, repo):
+        bundle = make_bundle(repo)
+        data = e2e_inputs.inputs_file(bundle, make_ctx(tmp_path, bundle, e2e=False))
+        assert data["pipelines"] == {}
+        assert (
+            "No end-to-end setup" in data["skipped"]["pipelines/processing/tool-1.0.0"]
+        )
+
+    def test_cli(self, tmp_path, repo, monkeypatch):
+        make_bundle(repo)
+        config_dir = repo / ".nipoppy-pipeline-tools"
+        config_dir.mkdir()
+        (config_dir / "setup.yml").write_text(
+            json.dumps(
+                {
+                    "pipelines": {
+                        "tool": {
+                            "e2e": {
+                                "data": {
+                                    "type": "openneuro",
+                                    "dataset_id": "ds000001",
+                                    "dataset_version": "1.0.0",
+                                },
+                                "participant_id": "01",
+                            }
+                        }
+                    }
+                }
+            )
+        )
+        monkeypatch.setattr(
+            registry, "resolve_digest", lambda image: "sha256:" + "d" * 64
+        )
+        monkeypatch.chdir(repo)
+        output = tmp_path / "inputs.json"
+        result = CliRunner().invoke(
+            main,
+            ["e2e-inputs", "pipelines/processing/tool-1.0.0", "--output", str(output)],
+        )
+        assert result.exit_code == 0, result.output
+        data = json.loads(output.read_text())
+        entry = data["pipelines"]["pipelines/processing/tool-1.0.0"]
+        assert entry["image_digest"] == "docker.io/example/tool@sha256:" + "d" * 64
+        assert entry["dataset"] == ["openneuro", "ds000001", "1.0.0", "01"]
+
+    def test_cli_pipeline_outside_repo(self, tmp_path, repo):
+        bundle = make_bundle(repo)
+        other = tmp_path / "other"
+        other.mkdir()
+        result = CliRunner().invoke(
+            main, ["e2e-inputs", str(bundle.path), "--repo-root", str(other)]
+        )
+        assert result.exit_code == 2
+
+
+class TestSlurmResources:
+    @pytest.mark.parametrize(
+        ("mem", "mb"), [("100", 100), ("2048K", 2), ("1G", 1024), ("1T", 1048576)]
+    )
+    def test_mem_mb(self, mem, mb):
+        assert SlurmResources(mem=mem).mem_mb == mb
+
+    @pytest.mark.parametrize("field", [{"mem": "3GB"}, {"time": "soon"}, {"cpus": 0}])
+    def test_invalid(self, field):
+        with pytest.raises(ValidationError):
+            SlurmResources(**field)
+
+    def test_merged_over_defaults(self):
+        defaults = SlurmResources(mem="16G", cpus=4, time="12:00:00")
+        merged = SlurmResources(cpus=8).merged_over(defaults)
+        assert (merged.mem, merged.cpus, merged.time) == ("16G", 8, "12:00:00")
+        assert merged.time_minutes == 720
+
+
+class TestProgress:
+    def test_lines_on_stderr(self, tmp_path, repo, fake_root, capsys):
+        run(tmp_path, repo)
+        lines = capsys.readouterr().err.splitlines()
+        assert all(line.startswith("[end-to-end] tool 1.0.0: ") for line in lines)
+        text = "\n".join(lines)
+        for expected in (
+            f"image {DIGEST}",
+            "fetching the image and openneuro ds000001 1.0.0 01 01",
+            "step default: simulation exit code 0 after",
+            "step default: running --participant-id 01 --session-id 01",
+            "step default: exit code 0 after",
+            "step default: tracker status SUCCESS",
+        ):
+            assert expected in text
+
+    def test_fetch_failure_reported(self, tmp_path, repo, fake_root, capsys):
+        (fake_root / "cache-fetch.sh").write_text("#!/bin/sh\necho no >&2\nexit 3\n")
+        run(tmp_path, repo)
+        assert "didn't run: Couldn't fetch inputs" in capsys.readouterr().err

@@ -1,4 +1,5 @@
-# Reusable workflow: run the end-to-end tier on the self-hosted VM runner.
+# Reusable workflow: run the end-to-end tier on the self-hosted VM runner, as
+# one job per pipeline.
 #
 #   jobs:
 #     e2e:
@@ -14,7 +15,7 @@ on:
   workflow_call:
     inputs:
       pipelines:
-        description: Pipeline directories relative to the repo root, separated by spaces or newlines.
+        description: Pipeline directories relative to the repo root, separated by spaces or newlines. Each runs in its own job.
         type: string
         required: true
       ref:
@@ -26,13 +27,9 @@ on:
         type: string
         default: ""
       timeout-minutes:
-        description: "Job timeout, including waiting for another end-to-end job to finish. Default: 780 (13 hours)."
+        description: "Timeout of each pipeline's job, including waiting for another end-to-end job to finish and, on a Slurm cluster, in the queue. Default: 780 (13 hours)."
         type: number
         default: 780
-    outputs:
-      exit-code:
-        description: "The CLI's exit code: 0 all checks passed, 1 a check failed, 2 the checks couldn't run, 124 timed out."
-        value: ${{ jobs.end-to-end.outputs.exit-code }}
 
 permissions:
   contents: read
@@ -42,8 +39,11 @@ jobs:
     name: guard
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      pipelines: ${{ steps.check.outputs.pipelines }}
     steps:
       - name: Refuse forks and check inputs
+        id: check
         env:
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
@@ -79,13 +79,18 @@ jobs:
             [[ $b =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$b/ != */../* && /$b/ != */./* && $b != *//* ]] ||
               fail "invalid pipeline path: $b"
           done
+          # JSON list for the matrix, without duplicates.
+          echo "pipelines=$(printf '%s\n' "${pipelines[@]}" | sort -u | jq -Rcn '[inputs]')" >>"$GITHUB_OUTPUT"
 
   end-to-end:
+    name: ${{ matrix.pipeline }}
     needs: guard
     runs-on: [self-hosted, e2e]
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    outputs:
-      exit-code: ${{ steps.run.outputs.exit-code }}
+    strategy:
+      fail-fast: false
+      matrix:
+        pipeline: ${{ fromJSON(needs.guard.outputs.pipelines) }}
     steps:
       - name: Check out the repo (read as data only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -117,26 +122,25 @@ jobs:
       - name: Run the end-to-end tier
         id: run
         env:
-          PIPELINES: ${{ inputs.pipelines }}
+          PIPELINE: ${{ matrix.pipeline }}
           VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
           TIMEOUT: ${{ inputs.timeout-minutes }}
         run: |
           set -uo pipefail
-          read -r -a pipelines <<<"$(tr '\n' ' ' <<<"$PIPELINES")"
-          rc=0
+          # Artifact names can't contain slashes or colons.
+          name=${PIPELINE//[\/:]/_}
+          echo "artifact=end-to-end-${{ github.run_id }}-${{ github.run_attempt }}-$name" >>"$GITHUB_OUTPUT"
           # Takes the host-wide lock, so only one end-to-end job runs at a time.
           /usr/local/lib/pipeline-tools/submit.sh \
             --input input --output output \
             --pipeline-tools "$VERSION" --timeout-minutes "$((TIMEOUT - 30))" \
-            -- "${pipelines[@]}" || rc=$?
-          echo "exit-code=$rc" >>"$GITHUB_OUTPUT"
-          exit "$rc"
+            -- "$PIPELINE"
 
       - name: Upload the report and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: end-to-end-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.run.outputs.artifact }}
           path: output/
           if-no-files-found: warn
           retention-days: 30

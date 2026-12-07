@@ -8,6 +8,12 @@ pipeline_globs:
 #   - <your community's id>
 e2e_defaults:
   timeout_minutes: 720
+  # Resources of the job when the tier runs on a Slurm cluster, for what the
+  # steps' HPC configs (hpc.json) don't set.
+  slurm:
+    mem: 64G
+    cpus: 8
+    time: "12:00:00"
 pipelines:
   fmriprep:                  # every fmriprep version...
     # Paths as seen by Nipoppy in the end-to-end job container, which mounts the
@@ -26,6 +32,8 @@ pipelines:
         default:
           sloppy: true
       timeout_minutes: 600
+      slurm:                 # only for what hpc.json doesn't set; unset
+        time: "8:00:00"      # fields come from e2e_defaults.slurm
     versions:
       "20.2.7":              # ...except this one, which replaces the block above
         variables:

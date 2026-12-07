@@ -29,7 +29,6 @@ from nipoppy.workflows.services.boutiques import run_bosh_simulate
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
 from nipoppy_pipeline_tools.nipoppy_cli import (
-    container_store,
     executable,
     init_study,
     install_pipeline,
@@ -359,14 +358,13 @@ def _generated_command(stdout: str) -> str:
 def _touch_container(runner, study_root: Path) -> None:
     """Create an empty container image file so the runner finds the image.
 
-    Only inside the study or its container store, so nothing else is written.
+    Only inside the study, so nothing else is written.
     """
     fpath = runner.pipeline_config.CONTAINER_INFO.FILE
     if fpath is None:
         return
     fpath = Path(fpath).resolve()
-    allowed = (study_root.resolve(), container_store(study_root).resolve())
-    if any(fpath.is_relative_to(root) for root in allowed) and not fpath.exists():
+    if fpath.is_relative_to(study_root.resolve()) and not fpath.exists():
         fpath.parent.mkdir(parents=True, exist_ok=True)
         fpath.touch()
 

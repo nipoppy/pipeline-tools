@@ -7,6 +7,8 @@ file that bots edit.
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
@@ -134,14 +136,94 @@ class Policy(_Model):
 # --- setup.yml -------------------------------------------------------
 
 
-# Where the end-to-end job container mounts the VM's caches. Use these paths as
-# pipeline variable values in setup.yml, e.g.
-# /opt/pipeline-tools/licenses/freesurfer.txt.
+# Where the end-to-end job sees the caches. Use these paths as pipeline variable
+# values in setup.yml, e.g. /opt/pipeline-tools/licenses/freesurfer.txt. Where
+# the caches are elsewhere, $PIPELINE_TOOLS_MOUNT_ROOT replaces this prefix.
 E2E_MOUNT_ROOT = PurePosixPath("/opt/pipeline-tools")
 E2E_LICENSES_DIR = E2E_MOUNT_ROOT / "licenses"
 E2E_TEMPLATEFLOW_DIR = E2E_MOUNT_ROOT / "templateflow"
 E2E_DATA_DIR = E2E_MOUNT_ROOT / "data"
 E2E_CONTAINERS_DIR = E2E_MOUNT_ROOT / "containers"  # <sha256 of image>.sif
+
+
+_HPC_TIME = re.compile(r"^(?:(?P<days>\d+)-)?(?P<rest>\d+(?::\d+){0,2})$")
+# Slurm --mem: a number of megabytes, or a number with a K, M, G or T suffix.
+_SLURM_MEM = re.compile(r"^(?P<number>\d+)(?P<unit>[KMGT]?)$")
+_MEM_UNIT_MB = {"K": 1 / 1024, "": 1, "M": 1, "G": 1024, "T": 1024 * 1024}
+
+
+def parse_hpc_time(value: Any) -> float | None:
+    """Return seconds for a Slurm-style time limit, or None if not understood.
+
+    Accepts ``minutes``, ``minutes:seconds``, ``hours:minutes:seconds`` and,
+    with a ``days-`` prefix, ``days-hours``, ``days-hours:minutes`` and
+    ``days-hours:minutes:seconds``.
+    """
+    if isinstance(value, bool) or not isinstance(value, str | int):
+        return None
+    match = _HPC_TIME.match(str(value).strip())
+    if match is None:
+        return None
+    numbers = [int(n) for n in match.group("rest").split(":")]
+    if match.group("days") is None:
+        units = {1: [60], 2: [60, 1], 3: [3600, 60, 1]}[len(numbers)]
+        total = 0
+    else:
+        units = [3600, 60, 1][: len(numbers)]
+        total = int(match.group("days")) * 86400
+    return float(total + sum(n * u for n, u in zip(numbers, units, strict=True)))
+
+
+class SlurmResources(_Model):
+    """Slurm resources of an end-to-end job on a cluster.
+
+    The job takes its resources from the steps' HPC configs. These fields are
+    used for what the HPC configs don't set. Unset fields take the value from
+    ``e2e_defaults.slurm``.
+    """
+
+    mem: str | None = Field(
+        default=None, description="Memory, in Slurm's --mem syntax, e.g. 32G."
+    )
+    cpus: PositiveInt | None = Field(
+        default=None, description="Number of CPUs (Slurm's --cpus-per-task)."
+    )
+    time: str | None = Field(
+        default=None, description="Time limit, in Slurm's --time syntax, e.g. 4:00:00."
+    )
+
+    @field_validator("mem")
+    @classmethod
+    def _mem(cls, value: str | None) -> str | None:
+        if value is not None and not _SLURM_MEM.match(value):
+            raise ValueError(f"not a Slurm memory size, e.g. 32G: {value}")
+        return value
+
+    @field_validator("time")
+    @classmethod
+    def _time(cls, value: str | None) -> str | None:
+        if value is not None and not parse_hpc_time(value):
+            raise ValueError(f"not a Slurm time limit, e.g. 4:00:00: {value}")
+        return value
+
+    @property
+    def mem_mb(self) -> int | None:
+        """Return ``mem`` in megabytes, rounded up."""
+        if self.mem is None:
+            return None
+        match = _SLURM_MEM.match(self.mem)
+        return math.ceil(int(match["number"]) * _MEM_UNIT_MB[match["unit"]])
+
+    @property
+    def time_minutes(self) -> int | None:
+        """Return ``time`` in minutes, rounded up."""
+        if self.time is None:
+            return None
+        return math.ceil(parse_hpc_time(self.time) / 60)
+
+    def merged_over(self, defaults: SlurmResources) -> SlurmResources:
+        """Return ``defaults`` with the fields set here replacing theirs."""
+        return defaults.model_copy(update=self.model_dump(exclude_none=True))
 
 
 class OpenNeuroData(_Model):
@@ -179,6 +261,11 @@ class EndToEndSetup(_Model):
     )
     timeout_minutes: PositiveInt | None = Field(
         default=None, description="Default: e2e_defaults.timeout_minutes."
+    )
+    slurm: SlurmResources = Field(
+        default_factory=SlurmResources,
+        description="Resources of the job on a Slurm cluster, for what the steps' "
+        "HPC configs don't set.",
     )
 
 
@@ -232,6 +319,11 @@ class EndToEndDefaults(_Model):
     """Repo-wide end-to-end settings."""
 
     timeout_minutes: PositiveInt = 720
+    slurm: SlurmResources = Field(
+        default_factory=lambda: SlurmResources(mem="64G", cpus=8, time="12:00:00"),
+        description="Resources of the job on a Slurm cluster, for what the steps' "
+        "HPC configs and e2e.slurm don't set.",
+    )
 
 
 class Setup(_Model):

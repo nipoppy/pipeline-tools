@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Add an item to the persistent caches, or mark a cached item as used, and print
-# its path as the job sees it (under /opt/pipeline-tools). Runs as e2e-cache
-# through sudo; the job user calls it through $PIPELINE_TOOLS_CACHE_FETCH.
+# its path as the job sees it (under MOUNT_ROOT). On the VM it runs as e2e-cache
+# through sudo, and the job user calls it through $PIPELINE_TOOLS_CACHE_FETCH.
+# On a Slurm cluster, the same script runs as the cluster account, next to that
+# cluster's common.sh.
 #
-# Usage:
+# With --lookup-only, it prints the path of an item that is already cached and
+# fails otherwise: it never downloads and takes no lock.
+#
+# Usage: cache-fetch.sh [--lookup-only] KIND ARGS...
 #   cache-fetch.sh image docker://REGISTRY/REPO@sha256:DIGEST
 #       -> /opt/pipeline-tools/containers/DIGEST.sif
 #   cache-fetch.sh openneuro DATASET_ID VERSION PARTICIPANT [SESSION]
@@ -22,12 +27,23 @@ set -euo pipefail
 source "${BASH_SOURCE[0]%/*}/common.sh"
 require_user "$CACHE_USER"
 umask 022
-export HOME=$CACHE_ROOT/.home PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8
+export HOME=$CACHE_ROOT/.home PATH=$TOOLS_PATH LANG=C.UTF-8
 # The caller's directory (the job's) isn't readable by this user, and find fails there.
 cd / || exit 1
 
-exec 8<"$CACHE_LOCK_FILE" || die "can't open $CACHE_LOCK_FILE"
-flock -w 3600 8 || die "timed out waiting for the cache lock"
+lookup_only=false
+if [[ ${1:-} == --lookup-only ]]; then
+    lookup_only=true
+    shift
+else
+    exec 8<"$CACHE_LOCK_FILE" || die "can't open $CACHE_LOCK_FILE"
+    flock -w 3600 8 || die "timed out waiting for the cache lock"
+fi
+
+# Fail if only looking up, since ITEM isn't cached.
+need_download() {
+    ! $lookup_only || die "$1 isn't in the cache; it should have been fetched before the job" 1
+}
 
 staging() { mktemp -d "$1/.partial-XXXXXXXX"; }
 
@@ -70,6 +86,7 @@ fetch_image() {
     local dir=$CACHE_ROOT/containers dest
     dest=$dir/$digest.sif
     if [[ ! -f $dest ]]; then
+        need_download "image $name@sha256:$digest"
         log "pulling $name@sha256:$digest"
         local tmp
         tmp=$(staging "$dir")
@@ -99,6 +116,7 @@ fetch_openneuro() {
     local parent=$CACHE_ROOT/data/openneuro/$dataset dest tmp
     dest=$parent/$version
     if [[ ! -d $dest ]]; then
+        need_download "OpenNeuro $dataset $version"
         log "cloning the file tree of OpenNeuro $dataset $version"
         mkdir -p "$parent"
         tmp=$(staging "$parent")
@@ -117,8 +135,9 @@ fetch_openneuro() {
     [[ -n $session ]] && subject_dir+=/ses-$session
     local marker=$dest/.pipeline-tools-fetched/${subject_dir//\//_}
     if [[ ! -e $marker ]]; then
+        need_download "$subject_dir of OpenNeuro $dataset $version"
         log "downloading $subject_dir of OpenNeuro $dataset $version"
-        "$PC_LIB/venv/bin/openneuro-py" download --dataset "$dataset" --tag "$version" \
+        "$TOOLS_VENV/bin/openneuro-py" download --dataset "$dataset" --tag "$version" \
             --target-dir "$dest" --include "$subject_dir" >&2
         mkdir -p "${marker%/*}"
         : >"$marker"
@@ -131,9 +150,14 @@ fetch_openneuro() {
 fetch_templateflow() {
     local template=$1
     [[ $template =~ ^[A-Za-z0-9]+$ ]] || die "invalid TemplateFlow template: $template"
+    if $lookup_only; then
+        [[ -d $CACHE_ROOT/templateflow/tpl-$template ]] || need_download "TemplateFlow $template"
+        printf '%s\n' "$MOUNT_ROOT/templateflow"
+        return
+    fi
     # TemplateFlow manages its own home (skeleton plus downloaded files), so it
     # writes in place; the cache lock keeps prune and other fetches out.
-    TEMPLATEFLOW_HOME=$CACHE_ROOT/templateflow "$PC_LIB/venv/bin/python" -c \
+    TEMPLATEFLOW_HOME=$CACHE_ROOT/templateflow "$TOOLS_VENV/bin/python" -c \
         'import sys; from templateflow import api; api.get(sys.argv[1])' "$template" >&2
     chmod -R a+rX "$CACHE_ROOT/templateflow"
     [[ -d $CACHE_ROOT/templateflow/tpl-$template ]] && touch -- "$CACHE_ROOT/templateflow/tpl-$template"
@@ -141,9 +165,10 @@ fetch_templateflow() {
 }
 
 fetch_templateflow_all() {
+    ! $lookup_only || die "templateflow-all can't be looked up"
     # api.get with no filters downloads every file of a template; files already
     # present are skipped. Check this against the installed templateflow release.
-    TEMPLATEFLOW_HOME=$CACHE_ROOT/templateflow "$PC_LIB/venv/bin/python" -c \
+    TEMPLATEFLOW_HOME=$CACHE_ROOT/templateflow "$TOOLS_VENV/bin/python" -c \
         'from templateflow import api; [api.get(t) for t in api.templates()]' >&2
     chmod -R a+rX "$CACHE_ROOT/templateflow"
     printf '%s\n' "$MOUNT_ROOT/templateflow"
@@ -155,5 +180,5 @@ case ${1:-} in
         fetch_openneuro "$2" "$3" "$4" "${5:-}" ;;
     templateflow) [[ $# -eq 2 ]] || die "usage: templateflow TEMPLATE"; fetch_templateflow "$2" ;;
     templateflow-all) [[ $# -eq 1 ]] || die "usage: templateflow-all"; fetch_templateflow_all ;;
-    *) die "usage: cache-fetch.sh {image REF | openneuro DATASET_ID VERSION PARTICIPANT [SESSION] | templateflow TEMPLATE | templateflow-all}" ;;
+    *) die "usage: cache-fetch.sh [--lookup-only] {image REF | openneuro DATASET_ID VERSION PARTICIPANT [SESSION] | templateflow TEMPLATE | templateflow-all}" ;;
 esac

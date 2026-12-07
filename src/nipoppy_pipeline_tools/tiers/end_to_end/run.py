@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shlex
 import shutil
 import signal
@@ -29,7 +28,12 @@ from nipoppy.utils.utils import load_json
 from nipoppy.workflows.processing_runner import ProcessingRunner
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
-from nipoppy_pipeline_tools.config import EndToEndSetup
+from nipoppy_pipeline_tools.config import (
+    E2E_MOUNT_ROOT,
+    EndToEndSetup,
+    SlurmResources,
+    parse_hpc_time,
+)
 from nipoppy_pipeline_tools.nipoppy_cli import (
     LAYOUT_ARGS,
     executable,
@@ -37,6 +41,7 @@ from nipoppy_pipeline_tools.nipoppy_cli import (
     install_pipeline,
     nipoppy_env,
 )
+from nipoppy_pipeline_tools.tiers.end_to_end import hpc
 from nipoppy_pipeline_tools.tiers.simulation.study import (
     describe,
     quiet_nipoppy,
@@ -44,15 +49,16 @@ from nipoppy_pipeline_tools.tiers.simulation.study import (
 )
 
 CACHE_FETCH_ENV = "PIPELINE_TOOLS_CACHE_FETCH"
-END_TO_END_DIRNAME = "end_to_end"
+MOUNT_ROOT_ENV = "PIPELINE_TOOLS_MOUNT_ROOT"
+# Last line of a step log when Nipoppy wrote no log file during the step.
+MISSING_NIPOPPY_LOGS = "[pipeline-tools] no Nipoppy log files under"
+STUDY_DIRNAME = "study"
 LOGS_DIRNAME = "logs"
 # Seconds between SIGTERM and SIGKILL when a step times out.
 TERMINATE_GRACE_SECONDS = 30
 POLL_SECONDS = 0.2
 TIMEOUT_EXIT_CODE = 124
 STATUS_SUCCESS = ProcessingStatusTable.status_success
-
-_HPC_TIME = re.compile(r"^(?:(?P<days>\d+)-)?(?P<rest>\d+(?::\d+){0,2})$")
 
 
 class FetchError(Exception):
@@ -93,6 +99,9 @@ class Study:
     output_dir: Path
     fpath_processing_status: Path
     steps: dict[str, StepInfo]
+    # Why CONTAINER_INFO.FILE was replaced by the cached image's path, or None
+    # if the image is linked where the pipeline expects it.
+    container_override: str | None = None
 
 
 @dataclass
@@ -143,12 +152,91 @@ def cache_fetch(*args: str) -> Path:
     return path
 
 
-def run_logged(args: list[str], log: Path, timeout_seconds: float) -> ProcessRun:
+def mounted_variables(variables: dict[str, str]) -> dict[str, str]:
+    """Return ``variables`` with paths moved to $PIPELINE_TOOLS_MOUNT_ROOT.
+
+    A value that is /opt/pipeline-tools or starts with /opt/pipeline-tools/ gets
+    that prefix replaced. Other values, and all values if the variable isn't
+    set, are returned unchanged.
+    """
+    root = os.environ.get(MOUNT_ROOT_ENV, "").rstrip("/")
+    prefix = str(E2E_MOUNT_ROOT)
+    if not root:
+        return dict(variables)
+    return {
+        name: root + value[len(prefix) :]
+        if value == prefix or value.startswith(prefix + "/")
+        else value
+        for name, value in variables.items()
+    }
+
+
+def strip_trailing_whitespace(path: Path) -> None:
+    """Remove the whitespace at the end of each line of ``path``, in place."""
+    # Nipoppy pads every line to COLUMNS (10000, see nipoppy_cli.CONSOLE_ENV).
+    stripped = path.with_name(path.name + ".partial")
+    with path.open("rb") as source, stripped.open("wb") as target:
+        for line in source:
+            end = b"\n" if line.endswith(b"\n") else b""
+            target.write(line.rstrip(b" \t\r\n") + end)
+    stripped.replace(path)
+
+
+def nipoppy_log_dir(study_root: Path) -> Path:
+    """Return the directory where Nipoppy writes its own logs for ``study_root``."""
+    return DatasetLayout(dpath_root=study_root).dpath_logs
+
+
+def _log_files(directory: Path | None) -> dict[Path, tuple[int, int]]:
+    """Return the size and modification time of each file under ``directory``."""
+    if directory is None or not directory.is_dir():
+        return {}
+    return {
+        path: (stat.st_size, stat.st_mtime_ns)
+        for path in directory.rglob("*")
+        if path.is_file() and not path.is_symlink() and (stat := path.stat())
+    }
+
+
+def _copy_changed_logs(
+    directory: Path, before: dict[Path, tuple[int, int]], target: Path
+) -> int:
+    """Copy the files under ``directory`` that are new or changed since ``before``.
+
+    They go into ``target``, with their paths relative to the deepest directory
+    they all share, e.g. ``target/x.log`` for one file in ``nipoppy/process/a/``.
+    Returns the number of files copied.
+    """
+    changed = [
+        p for p, state in _log_files(directory).items() if before.get(p) != state
+    ]
+    if not changed:
+        return 0
+    shared = Path(os.path.commonpath([p.parent for p in changed]))
+    for path in changed:
+        copy = target / path.relative_to(shared)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, copy)
+    return len(changed)
+
+
+def run_logged(
+    args: list[str],
+    log: Path,
+    timeout_seconds: float,
+    nipoppy_logs: Path | None = None,
+) -> ProcessRun:
     """Run ``args`` with output in ``log``; kill its process group at the timeout.
+
+    Trailing whitespace is removed from each line of ``log`` afterwards. Files
+    that the command wrote or changed under ``nipoppy_logs`` are copied to the
+    directory ``nipoppy-<log name without .log>`` next to ``log``; if there are
+    none, ``log`` ends with a line saying so.
 
     Peak memory is the child's own ``ru_maxrss`` from ``wait4``.
     """
     log.parent.mkdir(parents=True, exist_ok=True)
+    before = _log_files(nipoppy_logs)
     env = nipoppy_env()
     start = time.monotonic()
     timed_out = False
@@ -171,6 +259,13 @@ def run_logged(args: list[str], log: Path, timeout_seconds: float) -> ProcessRun
                 break
             time.sleep(POLL_SECONDS)
     process.returncode = 0  # already reaped by wait4
+    strip_trailing_whitespace(log)
+    if nipoppy_logs is not None and not _copy_changed_logs(
+        nipoppy_logs, before, log.with_name(f"nipoppy-{log.stem}")
+    ):
+        # Nipoppy may have moved its logs, or failed before opening them.
+        with log.open("a") as handle:
+            handle.write(f"{MISSING_NIPOPPY_LOGS} {nipoppy_logs}\n")
     exit_code = TIMEOUT_EXIT_CODE if timed_out else os.waitstatus_to_exitcode(status)
     return ProcessRun(
         exit_code=exit_code,
@@ -239,9 +334,11 @@ def create_study(
     """Create a study at ``study_root`` with ``bundle`` installed.
 
     An existing ``study_root`` is replaced. ``bids`` is a symlink to
-    ``dataset_root`` and the installed ``config.json`` gets ``sif`` as its
-    container file. Raises NipoppyCLIError if Nipoppy can't create the study or
-    install the bundle.
+    ``dataset_root``. ``sif`` is linked where the bundle's
+    ``CONTAINER_INFO.FILE`` points, if that is under the study's ``containers``
+    directory; otherwise the installed ``config.json`` gets ``sif`` as its
+    container file, and ``Study.container_override`` says why. Raises
+    NipoppyCLIError if Nipoppy can't create the study or install the bundle.
     """
     if study_root.is_symlink() or study_root.is_file():
         study_root.unlink()
@@ -255,7 +352,11 @@ def create_study(
         bundle_dir = layout.get_dpath_pipeline_bundle(
             PipelineTypeEnum.PROCESSING, bundle.pipeline_name, bundle.pipeline_version
         )
-        _set_container_file(bundle_dir / CONFIG_FILENAME, sif)
+        override = _link_container(
+            bundle_dir / CONFIG_FILENAME, bundle, layout.dpath_containers, sif
+        )
+        if override is not None:
+            _set_container_file(bundle_dir / CONFIG_FILENAME, sif)
         return Study(
             root=study_root,
             bundle_dir=bundle_dir,
@@ -264,7 +365,47 @@ def create_study(
             ),
             fpath_processing_status=layout.fpath_processing_status,
             steps=read_steps(study_root, bundle, bundle_dir, setup),
+            container_override=override,
         )
+
+
+def _link_container(
+    fpath_config: Path, bundle: Bundle, containers: Path, sif: Path
+) -> str | None:
+    """Link ``sif`` where ``CONTAINER_INFO.FILE`` in ``fpath_config`` points.
+
+    Returns None once linked, or the reason it can't be: the file isn't set,
+    uses other placeholders than the containers folder, name and version, or
+    isn't under ``containers``, which must be a directory of the study.
+    """
+    file = (load_json(fpath_config, allow_json5=True).get("CONTAINER_INFO") or {}).get(
+        "FILE"
+    )
+    if not isinstance(file, str) or not file:
+        return "CONTAINER_INFO.FILE isn't set"
+    # Filled in as Nipoppy documents them for pipeline configs, without its
+    # Python API.
+    resolved = (
+        file.replace("[[NIPOPPY_DPATH_CONTAINERS]]", str(containers))
+        .replace("[[PIPELINE_NAME]]", bundle.pipeline_name)
+        .replace("[[PIPELINE_VERSION]]", bundle.pipeline_version)
+    )
+    if "[[" in resolved:
+        return f"CONTAINER_INFO.FILE ({file}) uses other placeholders"
+    link = Path(resolved)
+    if (
+        containers.is_symlink()
+        or not containers.is_dir()
+        or not link.is_absolute()
+        or ".." in link.parts
+        or not link.is_relative_to(containers)
+        or link == containers
+    ):
+        return f"CONTAINER_INFO.FILE ({file}) isn't in the study's containers folder"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.unlink(missing_ok=True)
+    link.symlink_to(sif)
+    return None
 
 
 def _set_container_file(fpath_config: Path, sif: Path) -> None:
@@ -278,6 +419,7 @@ def read_steps(
 ) -> dict[str, StepInfo]:
     """Return info on every step of the installed bundle that has a command."""
     infos = {}
+    hpc_configs = hpc.step_resources(bundle_dir)
     for step in _runner(study_root, bundle).pipeline_config.STEPS:
         if step.DESCRIPTOR_FILE is None and step.INVOCATION_FILE is None:
             continue
@@ -290,9 +432,8 @@ def read_steps(
                 session_id=setup.session_id or "*",
             )
             info.tracker_paths = [str(p) for p in tracker["PATHS"]]
-        if step.HPC_CONFIG_FILE is not None:
-            hpc = load_json(bundle_dir / step.HPC_CONFIG_FILE, allow_json5=True)
-            info.hpc_time_seconds = parse_hpc_time(hpc.get("TIME"))
+        hpc_time = hpc_configs.get(step.NAME, SlurmResources()).time
+        info.hpc_time_seconds = parse_hpc_time(hpc_time) if hpc_time else None
         infos[step.NAME] = info
     return infos
 
@@ -305,28 +446,6 @@ def _runner(study_root: Path, bundle: Bundle, step: str | None = None):
         pipeline_step=step,
         simulate=True,
     )
-
-
-def parse_hpc_time(value: Any) -> float | None:
-    """Return seconds for a Slurm-style time limit, or None if not understood.
-
-    Accepts ``minutes``, ``minutes:seconds``, ``hours:minutes:seconds`` and,
-    with a ``days-`` prefix, ``days-hours``, ``days-hours:minutes`` and
-    ``days-hours:minutes:seconds``.
-    """
-    if isinstance(value, bool) or not isinstance(value, str | int):
-        return None
-    match = _HPC_TIME.match(str(value).strip())
-    if match is None:
-        return None
-    numbers = [int(n) for n in match.group("rest").split(":")]
-    if match.group("days") is None:
-        units = {1: [60], 2: [60, 1], 3: [3600, 60, 1]}[len(numbers)]
-        total = 0
-    else:
-        units = [3600, 60, 1][: len(numbers)]
-        total = int(match.group("days")) * 86400
-    return float(total + sum(n * u for n, u in zip(numbers, units, strict=True)))
 
 
 def merge_invocation(fpath: Path, overrides: dict[str, Any]) -> Callable[[], None]:

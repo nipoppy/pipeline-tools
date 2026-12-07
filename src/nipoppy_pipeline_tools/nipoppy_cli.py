@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -15,6 +14,10 @@ from nipoppy.utils.utils import FPATH_DEFAULT_LAYOUT
 # Keeps Nipoppy's console output on one line per message and free of colour
 # codes, so messages can be read back from it.
 CONSOLE_ENV = {"COLUMNS": "10000", "NO_COLOR": "1"}
+# Empty, so that nipoppy init makes containers/ a plain directory of the study
+# instead of a link to a shared store. Unsetting it isn't enough: Nipoppy would
+# then take it from <study>/.env or ~/.nipoppy/.env.
+NO_CONTAINER_STORE_ENV = {"NIPOPPY_CONTAINER_STORE": ""}
 BOX_CHARACTERS = " \t│─╭╮╰╯"
 
 # Nipoppy's message after an upload, e.g. "Pipeline successfully uploaded at
@@ -43,7 +46,7 @@ def executable(name: str) -> str:
 
 def nipoppy_env() -> dict[str, str]:
     """Return the environment for Nipoppy commands."""
-    return {**os.environ, **CONSOLE_ENV}
+    return {**os.environ, **CONSOLE_ENV, **NO_CONTAINER_STORE_ENV}
 
 
 def run_nipoppy(*args: str) -> None:
@@ -77,32 +80,17 @@ def run_nipoppy(*args: str) -> None:
         )
 
 
-def container_store(study_root: Path) -> Path:
-    """Return the folder that ``init_study`` links ``study_root``'s containers to."""
-    return study_root.with_name(f"{study_root.name}-containers")
-
-
 def init_study(study_root: Path, *args: str) -> None:
     """Create a study at ``study_root`` with Nipoppy's default config and layout.
 
-    Its ``containers`` folder links to the empty folder ``<study_root>-containers``,
-    which is created anew. ``args`` are added to ``nipoppy init``.
+    Its ``containers`` folder is a plain, empty directory of the study, whatever
+    NIPOPPY_CONTAINER_STORE says. ``args`` are added to ``nipoppy init``.
     """
-    # An explicit store overrides NIPOPPY_CONTAINER_STORE, which would link the
-    # study to a shared folder of images.
-    store = container_store(study_root)
-    if store.is_symlink() or store.is_file():
-        store.unlink()
-    elif store.exists():
-        shutil.rmtree(store)
-    store.mkdir(parents=True)
     run_nipoppy(
         "init",
         "--study",
         str(study_root),
         "--default-config",
-        "--container-store",
-        str(store),
         *LAYOUT_ARGS,
         *args,
     )

@@ -148,6 +148,9 @@ done
 
 # --- Configuration and scripts ----------------------------------------------------
 install -d -m 0755 /etc/pipeline-tools
+# The robot node SSH key for E2E_BACKEND=slurm: readable by the runner users,
+# not by the job user. ssh accepts a group-readable key owned by root.
+install -d -m 0750 -o root -g "$RUNNERS_GROUP" /etc/pipeline-tools/ssh
 [[ -e /etc/pipeline-tools/host.conf ]] ||
     install -m 0644 "$infra/config/host.conf.example" /etc/pipeline-tools/host.conf
 [[ -e $REGISTRY_ALLOWLIST ]] ||
@@ -157,8 +160,8 @@ source "$infra/scripts/common.sh"  # pick up host.conf
 
 # Root-owned and not writable by anyone else: sudo runs these as other users.
 install -d -m 0755 -o root -g root "$PC_LIB" "$PC_LIB/hooks"
-install -m 0644 -o root -g root "$infra/scripts/common.sh" "$PC_LIB/"
-for script in submit.sh run-e2e.sh job-cleanup.sh cache-fetch.sh prune-caches.sh self-test.sh; do
+install -m 0644 -o root -g root "$infra/scripts/common.sh" "$infra/scripts/lib.sh" "$PC_LIB/"
+for script in submit.sh slurm-submit.sh run-e2e.sh job-cleanup.sh cache-fetch.sh prune-caches.sh self-test.sh; do
     install -m 0755 -o root -g root "$infra/scripts/$script" "$PC_LIB/"
 done
 install -m 0755 -o root -g root "$infra/hooks/job-started.sh" "$infra/hooks/job-completed.sh" "$PC_LIB/hooks/"
@@ -199,9 +202,9 @@ chmod 0644 /etc/cron.d/pipeline-tools
 log "installing cache tools: $TOOLS_REQUIREMENTS"
 export UV_CACHE_DIR
 UV_CACHE_DIR=$(mktemp -d)
-[[ -x $PC_LIB/venv/bin/python ]] || uv venv --quiet --python python3 "$PC_LIB/venv"
+[[ -x $TOOLS_VENV/bin/python ]] || uv venv --quiet --python python3 "$TOOLS_VENV"
 # shellcheck disable=SC2086  # a space-separated list of requirements
-uv pip install --quiet --python "$PC_LIB/venv/bin/python" $TOOLS_REQUIREMENTS
+uv pip install --quiet --python "$TOOLS_VENV/bin/python" $TOOLS_REQUIREMENTS
 rm -rf -- "$UV_CACHE_DIR"
 unset UV_CACHE_DIR
 

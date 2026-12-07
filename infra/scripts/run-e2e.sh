@@ -3,10 +3,11 @@
 # (e2e-job) through sudo, started by submit.sh while it holds the end-to-end lock.
 #
 # stdin:  tar with repo/ and optionally config/
-# stdout: tar with report.json, logs/ and run-info.txt
+# stdout: tar with report.json, run-info.txt and the work dir's logs (logs/,
+#         study/.../logs/)
 # stderr: progress and the CLI's own output
 #
-# Usage: run-e2e.sh --pipeline-tools SPEC --timeout-minutes N -- PIPELINE...
+# Usage: run-e2e.sh --pipeline-tools SPEC --timeout-minutes N -- PIPELINE
 set -euo pipefail
 # shellcheck source=common.sh
 source "${BASH_SOURCE[0]%/*}/common.sh"
@@ -22,11 +23,11 @@ while [[ $# -gt 0 ]]; do
         *) die "unknown argument: $1" ;;
     esac
 done
-pipelines=("$@")
+[[ $# -eq 1 ]] || die "give exactly one pipeline"
+pipeline=$1
 valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
-[[ ${#pipelines[@]} -gt 0 ]] || die "no pipelines given"
-for b in "${pipelines[@]}"; do valid_pipeline "$b" || die "invalid pipeline: $b"; done
+valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 
 # Every job-user process must be started under the lock; otherwise killing
 # leftovers below could hit another job.
@@ -45,7 +46,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM INT HUP
 
-mkdir -p "$job"/{input,out/logs,work,home,tmp,cache/uv,cache/apptainer}
+mkdir -p "$job"/{input,out,work,home,tmp,cache/uv,cache/apptainer}
 tar -C "$job/input" -xf - --no-same-owner --no-same-permissions
 [[ -d $job/input/repo ]] || die "input has no repo/"
 
@@ -61,22 +62,7 @@ base_env=(
 )
 
 # --- Install the pinned pipeline-tools into a fresh venv ----------------------
-if [[ $spec =~ ^[0-9a-f]{40}$ ]]; then
-    # Only commits reachable from a branch or tag of the upstream repo: GitHub
-    # also serves fork commits by SHA through the upstream URL.
-    src=$job/pipeline-tools-src
-    env -i "${base_env[@]}" git clone --quiet --no-checkout --filter=blob:none \
-        "$PIPELINE_TOOLS_GIT_URL" "$src" >&2
-    if [[ -z $(git -C "$src" for-each-ref --contains "$spec" refs/remotes refs/tags 2>/dev/null) ]]; then
-        die "commit $spec isn't on a branch or tag of $PIPELINE_TOOLS_GIT_URL"
-    fi
-    env -i "${base_env[@]}" git -C "$src" -c advice.detachedHead=false checkout --quiet "$spec" >&2
-    install_spec=$src
-else
-    install_spec="$PIPELINE_TOOLS_PACKAGE==$spec"
-fi
-env -i "${base_env[@]}" uv venv --quiet "$job/venv" >&2
-env -i "${base_env[@]}" uv pip install --quiet --python "$job/venv/bin/python" "$install_spec" >&2
+install_pipeline_tools "$spec" "$job/venv" "$job/pipeline-tools-src" "${base_env[@]}"
 
 # --- Run the tier --------------------------------------------------------------
 config_args=()
@@ -99,12 +85,12 @@ run_env=(
 )
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-log "running the end-to-end tier on: ${pipelines[*]}"
+log "running the end-to-end tier on: $pipeline"
 set +e
 (
     cd "$job/input/repo"
     exec timeout --kill-after=300 "$((10#$minutes * 60))" \
-        env -i "${run_env[@]}" nipoppy-pipeline-tools check "${pipelines[@]}" \
+        env -i "${run_env[@]}" nipoppy-pipeline-tools check "$pipeline" \
         --tiers end-to-end --repo-root . "${config_args[@]}" \
         --work-dir "$job/work" --report "$job/out/report.json"
 ) >&2
@@ -113,15 +99,16 @@ set -e
 [[ $rc -eq 124 ]] && log "timed out after $minutes minutes"
 
 # --- Collect logs and run info ---------------------------------------------------
-# Log files and anything under a logs/ directory of the work dir, size-capped.
+# Log files and anything under a logs/ directory of the work dir, size-capped,
+# at the same paths as in the work dir, which the report's paths are relative to.
 (
     cd "$job/work"
     find . -type f -size -"${LOG_MAX_MB}"M \( -path '*/logs/*' -o -name '*.log' \) \
-        -exec cp --parents -t "$job/out/logs" -- {} + 2>/dev/null || true
+        -exec cp --parents -t "$job/out" -- {} + 2>/dev/null || true
 )
 {
     echo "pipeline_tools=$spec"
-    echo "pipelines=${pipelines[*]}"
+    echo "pipeline=$pipeline"
     echo "started=$started"
     echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "exit_code=$rc"

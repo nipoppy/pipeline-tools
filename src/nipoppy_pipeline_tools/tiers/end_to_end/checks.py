@@ -12,22 +12,20 @@ from __future__ import annotations
 
 import os
 import re
+import sys
+from collections.abc import Callable
 from pathlib import Path
-
-from nipoppy.env import PipelineTypeEnum
 
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.config import EndToEndSetup
-from nipoppy_pipeline_tools.findings import Finding, StepRun, Tier
+from nipoppy_pipeline_tools.findings import Finding, StepRun
 from nipoppy_pipeline_tools.tiers.base import (
     CheckContext,
     SkipCheck,
     SkipTier,
     register_check,
 )
-from nipoppy_pipeline_tools.tiers.end_to_end import run
-from nipoppy_pipeline_tools.tiers.simulation import registry
-from nipoppy_pipeline_tools.tiers.simulation.checks import container_uri
+from nipoppy_pipeline_tools.tiers.end_to_end import inputs, run
 
 # Names between double brackets, e.g. [[NIPOPPY_DPATH_BIDS]].
 PLACEHOLDER = re.compile(r"\[\[[A-Za-z_]\w*\]\]")
@@ -98,7 +96,9 @@ def check_log_placeholders(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report [[...]] placeholders that are left in the logs."""
     execution = _ran(bundle, ctx)
     findings = []
-    for log in sorted(execution.log_dir.rglob("*.log")):
+    # Only the captured output: Nipoppy's own logs (nipoppy-*/) also hold its
+    # debug messages, e.g. the descriptor.
+    for log in sorted(execution.log_dir.glob("*.log")):
         found = sorted(set(PLACEHOLDER.findall(log.read_text(errors="replace"))))
         if found:
             shown = ", ".join(found[:MAX_LISTED])
@@ -186,61 +186,47 @@ def _execution(bundle: Bundle, ctx: CheckContext) -> run.Execution:
     if cached is not None and cached.extras is ctx.extras:
         return cached
     setup = _setup(bundle, ctx)
-    digest = _image_digest(bundle, ctx)
+    digest = inputs.image_digest(bundle, ctx)
     if ctx.work_dir is None:
         raise SkipTier("No work directory was given.")
     work_dir = Path(ctx.work_dir)
-    log_dir = (
-        work_dir
-        / run.LOGS_DIRNAME
-        / f"{bundle.pipeline_name}-{bundle.pipeline_version}"
-    )
+    log_dir = work_dir / run.LOGS_DIRNAME
     execution = run.Execution(work_dir=work_dir, log_dir=log_dir, extras=ctx.extras)
     cache[key] = execution
-    _execute(execution, bundle, ctx, setup, digest)
+    progress = _progress_printer(bundle)
+    progress(f"image {digest}")
+    _execute(execution, bundle, ctx, setup, digest, progress)
+    if execution.error is not None:
+        progress(f"didn't run: {execution.error}")
+    elif execution.blocked:
+        progress("a simulation failed, so nothing ran for real")
     return execution
+
+
+def _progress_printer(bundle: Bundle) -> Callable[[str], None]:
+    """Return a function that prints a progress line about ``bundle`` to stderr."""
+    prefix = f"[end-to-end] {bundle.pipeline_name} {bundle.pipeline_version}:"
+
+    def progress(message: str) -> None:
+        print(f"{prefix} {message}", file=sys.stderr, flush=True)
+
+    return progress
+
+
+def _outcome(result: run.ProcessRun) -> str:
+    """Return the exit code, runtime and peak memory of ``result`` as text."""
+    ended = "timed out" if result.timed_out else f"exit code {result.exit_code}"
+    return (
+        f"{ended} after {result.runtime_seconds / 60:.1f} min, "
+        f"peak memory {result.peak_memory_mb / 1024:.1f} GB"
+    )
 
 
 def _setup(bundle: Bundle, ctx: CheckContext) -> EndToEndSetup:
     """Return the bundle's end-to-end setup, or raise SkipTier."""
     if run.CACHE_FETCH_ENV not in os.environ:
         raise SkipTier("Not on the end-to-end runner.")
-    pipeline_setup = ctx.config.setup.for_pipeline(
-        bundle.pipeline_name, bundle.pipeline_version
-    )
-    if pipeline_setup is None or pipeline_setup.e2e is None:
-        raise SkipTier(
-            f"No end-to-end setup for {bundle.pipeline_name} "
-            f"{bundle.pipeline_version} in setup.yml."
-        )
-    if bundle.pipeline_type != PipelineTypeEnum.PROCESSING:
-        kind = bundle.pipeline_type.value if bundle.pipeline_type else "unknown"
-        raise SkipTier(f"The end-to-end tier doesn't support {kind} pipelines yet.")
-    return pipeline_setup.e2e
-
-
-def _image_digest(bundle: Bundle, ctx: CheckContext) -> str:
-    """Return ``repository@sha256:...`` for the bundle's image.
-
-    Uses the simulation tier's result if there is one, else resolves the tag.
-    """
-    simulation = ctx.prior_results.get(Tier.SIMULATION)
-    digest = simulation.extras.get("image_digest") if simulation else None
-    if digest:
-        return digest
-    try:
-        uri = container_uri(bundle, ctx)
-    except SkipCheck as skip:
-        raise SkipTier(skip.reason) from skip
-    if not uri:
-        raise SkipTier("The pipeline has no CONTAINER_INFO.URI.")
-    image = registry.parse_image(uri)
-    if image is None or "[[" in uri:
-        raise SkipTier(f"Can't resolve a digest for the image {uri}.")
-    try:
-        return f"{image.name}@{registry.resolve_digest(image)}"
-    except (registry.ImageNotFoundError, registry.RegistryUnavailableError) as error:
-        raise SkipTier(f"Can't resolve the digest of {uri}: {error}") from error
+    return inputs.setup_for(bundle, ctx)
 
 
 def _timeout_minutes(bundle: Bundle, ctx: CheckContext) -> int:
@@ -254,8 +240,12 @@ def _execute(
     ctx: CheckContext,
     setup: EndToEndSetup,
     digest: str,
+    progress: Callable[[str], None],
 ) -> None:
-    """Fetch, build the study, simulate, run and track; fill ``execution``."""
+    """Fetch, build the study, simulate, run and track; fill ``execution``.
+
+    Calls ``progress`` with a message at each stage.
+    """
     data = setup.data
     execution.extras.update(
         dataset=f"{data.type}:{data.dataset_id}@{data.dataset_version}",
@@ -265,16 +255,10 @@ def _execute(
     if setup.session_id is not None:
         execution.extras["session_id"] = setup.session_id
     timeout = _timeout_minutes(bundle, ctx) * 60
+    image_args, dataset_args = inputs.fetch_args(setup, digest)
+    progress(f"fetching the image and {' '.join(dataset_args)}")
     try:
-        sif = run.cache_fetch("image", f"docker://{digest}")
-        dataset_args = [
-            "openneuro",
-            data.dataset_id,
-            data.dataset_version,
-            setup.participant_id,
-        ]
-        if setup.session_id is not None:
-            dataset_args.append(setup.session_id)
+        sif = run.cache_fetch(*image_args)
         dataset_root = run.cache_fetch(*dataset_args)
     except run.FetchError as error:
         execution.error = f"Couldn't fetch inputs: {error}"
@@ -282,21 +266,22 @@ def _execute(
     pipeline_setup = ctx.config.setup.for_pipeline(
         bundle.pipeline_name, bundle.pipeline_version
     )
+    progress("creating the study")
     try:
         study = run.create_study(
             bundle,
             setup,
-            dict(pipeline_setup.variables),
+            run.mounted_variables(pipeline_setup.variables),
             dataset_root,
             sif,
-            execution.work_dir
-            / run.END_TO_END_DIRNAME
-            / f"{bundle.pipeline_name}-{bundle.pipeline_version}",
+            execution.work_dir / run.STUDY_DIRNAME,
         )
     except Exception as error:
         execution.error = f"Couldn't create the study: {run.describe(error)}"
         return
     execution.steps = study.steps
+    if study.container_override is not None:
+        progress(f"{study.container_override}; using the cached image's path instead")
     names = setup.steps if setup.steps is not None else list(study.steps)
     unknown = [n for n in [*names, *setup.invocation_overrides] if n not in study.steps]
     if unknown:
@@ -307,11 +292,15 @@ def _execute(
         return
 
     for step in names:
-        execution.simulations[step] = run.run_logged(
+        progress(f"step {step}: simulating every participant and session")
+        result = run.run_logged(
             run.nipoppy_args("process", study.root, bundle, step, "--simulate"),
             execution.log_dir / f"simulate-{step}.log",
             timeout,
+            run.nipoppy_log_dir(study.root),
         )
+        execution.simulations[step] = result
+        progress(f"step {step}: simulation {_outcome(result)}")
     if any(r.exit_code != 0 for r in execution.simulations.values()):
         execution.blocked = True
         return
@@ -327,6 +316,7 @@ def _execute(
                 execution.error = f"Step {step} has overrides but no invocation file."
                 return
             undo = run.merge_invocation(study.bundle_dir / invocation_file, overrides)
+        progress(f"step {step}: running {' '.join(run.participant_args(setup))}")
         try:
             result = run.run_logged(
                 run.nipoppy_args(
@@ -334,11 +324,13 @@ def _execute(
                 ),
                 execution.log_dir / f"{step}.log",
                 timeout,
+                run.nipoppy_log_dir(study.root),
             )
         finally:
             if undo is not None:
                 undo()
         execution.runs[step] = result
+        progress(f"step {step}: {_outcome(result)}")
         steps_extra[step] = StepRun(
             exit_code=result.exit_code,
             runtime_seconds=result.runtime_seconds,
@@ -351,6 +343,7 @@ def _execute(
     for step in names:
         if study.steps[step].tracker_paths is None:
             continue
+        progress(f"step {step}: tracking")
         result = run.run_logged(
             run.nipoppy_args(
                 "track-processing",
@@ -361,6 +354,7 @@ def _execute(
             ),
             execution.log_dir / f"tracker-{step}.log",
             timeout,
+            # No nipoppy_logs: the tracker writes no log file of its own.
         )
         if result.exit_code != 0:
             execution.tracker[step] = (
@@ -369,6 +363,7 @@ def _execute(
             )
         else:
             execution.tracker[step] = run.read_status(study, bundle, step, setup)
+        progress(f"step {step}: tracker status {execution.tracker[step]}")
     tracked = [p for s in names for p in study.steps[s].tracker_paths or []]
     if execution.tracker:
         execution.untracked = run.untracked_files(study.output_dir, tracked)

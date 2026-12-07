@@ -1,0 +1,46 @@
+# shellcheck shell=bash disable=SC2034  # read by the scripts that source it
+# Settings of the end-to-end scripts on the Slurm cluster, installed as
+# cluster.conf next to them. Sourced by common.sh; unset values use the defaults
+# there. CACHE_ROOT, JOBS_ROOT and SLURM_ACCOUNT have no default.
+
+# Persistent caches: containers/, data/, templateflow/, licenses/. About 15 GB
+# of TemplateFlow, 100 GB of images, plus test data. On a file system that the
+# robot node and the compute nodes both see, e.g.
+# /project/<group>/$USER/pipeline-tools-cache.
+CACHE_ROOT=""
+
+# One directory per job, e.g. /scratch/$USER/pipeline-tools-e2e/jobs.
+JOBS_ROOT=""
+
+# Days a job directory, with its full Nipoppy study, is kept after its results
+# are sent.
+JOB_MAX_AGE_DAYS=30
+
+# Cache size limits, in GB. After each prefetch, the least recently used
+# images and datasets are deleted until each is under its limit.
+CONTAINERS_MAX_GB=100
+DATA_MAX_GB=40
+
+# Allocation the jobs are charged to (sbatch --account), e.g. def-<group>.
+SLURM_ACCOUNT=""
+
+# Slurm job names are this prefix plus the job id.
+JOB_NAME_PREFIX=nipoppy-e2e-
+
+# Modules loaded on the robot node and in the job. They must give apptainer
+# 1.0 or later that can run with --network none unprivileged. Without versions
+# they are the defaults, which the login environment already has, so nothing
+# is reloaded. To pin a version, name the StdEnv first, e.g.
+# "StdEnv/2026 apptainer/1.5.4": apptainer versions exist only under some
+# StdEnv versions.
+MODULES="StdEnv apptainer"
+
+# Python of the venvs, a uv-managed build installed by install.sh (Alliance's
+# Python modules refuse PyPI's manylinux wheels). Re-run install.sh after a change.
+PYTHON_VERSION=3.14
+
+# Upper limits on what a pipeline's setup.yml may ask for. Larger requests are
+# cut to these.
+MAX_MEM_MB=65536
+MAX_CPUS=16
+MAX_TIME_MINUTES=4320

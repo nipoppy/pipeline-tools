@@ -7,6 +7,7 @@ run (invalid input or an internal error).
 from __future__ import annotations
 
 import hashlib
+import json
 import subprocess
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -358,6 +359,17 @@ def check(
     raise SystemExit(EXIT_BLOCKING if report.blocking else EXIT_OK)
 
 
+def _work_dir_name(bundle: Bundle, path: str) -> str:
+    """Return the name of ``bundle``'s work directory: its repo path, flattened.
+
+    Paths are unique within a repo, so the names are too.
+    """
+    name = path.replace("/", "_")
+    if name in ("", "."):
+        return f"{bundle.pipeline_name}-{bundle.pipeline_version}"
+    return name
+
+
 def _run(
     config: ChecksConfig,
     config_dir: Path,
@@ -399,7 +411,7 @@ def _run(
         setup_sha256=_sha256(config.setup_path),
         warnings=warnings,
     )
-    for index, bundle in enumerate(selected):
+    for bundle in selected:
         settings = config.setup.for_pipeline(
             bundle.pipeline_name, bundle.pipeline_version
         )
@@ -413,7 +425,12 @@ def _run(
             )
         except (NotImplementedError, FileNotFoundError) as error:
             raise SetupError(f"Reference for {bundle.path}: {error}") from None
-        bundle_work_dir = work_dir / f"{index:03d}"
+        # One pipeline uses the work directory itself.
+        bundle_work_dir = (
+            work_dir
+            if len(selected) == 1
+            else work_dir / _work_dir_name(bundle, bundle_paths[bundle.path])
+        )
         bundle_work_dir.mkdir(parents=True, exist_ok=True)
         ctx = CheckContext(
             repo_root=repo_root,
@@ -1178,3 +1195,64 @@ def request_inclusion_command(
     except (ZenodoAPIError, httpx.HTTPError) as error:
         raise SetupError(f"Community inclusion request failed: {error}") from None
     click.echo(f"Requested inclusion of Zenodo record {record_id}.")
+
+
+@main.command("e2e-inputs")
+@click.argument("pipeline", metavar="PIPELINE")
+@click.option(
+    "--repo-root",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=".",
+    help="Repo root. Pipelines must be inside it.",
+)
+@click.option(
+    "--config-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    show_default=f"<repo root>/{CONFIG_DIRNAME}",
+    help="Directory with setup.yml.",
+)
+@click.option(
+    "--output",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    show_default="standard output",
+    help="Write the JSON to this path.",
+)
+def e2e_inputs_command(
+    pipeline: str,
+    repo_root: Path,
+    config_dir: Path | None,
+    output_path: Path | None,
+) -> None:
+    """Write, as JSON, what the end-to-end tier needs for PIPELINE.
+
+    That is the image digest, the cache-fetch arguments of the image and the
+    dataset, and the Slurm resources. Image tags are resolved to digests here, so
+    this needs network access. Give the file to the end-to-end run in
+    $PIPELINE_TOOLS_E2E_INPUTS to make it use the same digest. If the tier would
+    skip the pipeline, the file gives the reason under "skipped" instead.
+
+    \b
+    Exit codes:
+      0  written
+      2  invalid input
+    """
+    # Imported here: importing a tier registers its checks.
+    from nipoppy_pipeline_tools.tiers.end_to_end import inputs as e2e_inputs
+
+    _require_parent(output_path, "--output")
+    try:
+        config = load_config(config_dir or repo_root / CONFIG_DIRNAME)
+        all_bundles = discover_bundles(repo_root, config.setup.pipeline_globs)
+        if pipeline.startswith("zenodo:"):
+            raise SetupError("zenodo:<id> pipelines aren't supported yet.")
+        bundle = Bundle.from_dir(pipeline)
+        relative_path(bundle.path, repo_root)
+    except (ValueError, FileNotFoundError) as error:
+        raise SetupError(str(error)) from None
+    ctx = CheckContext(repo_root=repo_root, config=config, bundles=all_bundles)
+    text = json.dumps(e2e_inputs.inputs_file(bundle, ctx), indent=2) + "\n"
+    if output_path:
+        output_path.write_text(text)
+    else:
+        click.echo(text, nl=False)

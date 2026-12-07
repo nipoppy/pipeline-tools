@@ -2,6 +2,8 @@
 
 The `end-to-end` tier runs pipelines on real test data on one Alliance cloud VM, through a persistent GitHub self-hosted runner. This directory holds everything needed to build that VM. Nothing here holds a secret, a token or a hostname.
 
+With `E2E_BACKEND=slurm` in `host.conf`, the VM sends each job to a Slurm cluster instead of running it; see [`slurm/README.md`](slurm/README.md). The rest of this page describes the VM, which is the same with either backend.
+
 Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and its jobs are capped at RAM minus `JOB_MEMORY_RESERVE_GB`), a 250 GB volume attached as `/dev/vdb`, no GPU, root access, outbound internet. Inbound, only SSH from admin addresses: the runner only makes outbound HTTPS connections.
 
 | Path | What |
@@ -10,12 +12,15 @@ Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and
 | `provision/setup-host.sh` | Idempotent host setup (packages, users, caches, mounts, sudo rules, cron). Re-run to update |
 | `provision/install-runner.sh` | Registers one runner and installs it as a systemd service |
 | `hooks/job-started.sh`, `hooks/job-completed.sh` | Runner job hooks: refuse forks and workflows not in `ALLOWED_WORKFLOWS`, wipe workspaces and job directories |
-| `scripts/submit.sh` | Called by `e2e.yml`: takes the host lock, hands the job to the job user |
+| `scripts/submit.sh` | Called by `e2e.yml`: takes the host lock, hands the job to the job user, or to `slurm-submit.sh` |
+| `scripts/slurm-submit.sh` | Runs the job on the Slurm cluster over SSH (`E2E_BACKEND=slurm`) |
 | `scripts/run-e2e.sh` | Runs the CLI in a fresh job directory as the job user |
 | `scripts/cache-fetch.sh` | The only way into the caches (images by digest, OpenNeuro, TemplateFlow) |
+| `scripts/common.sh`, `scripts/lib.sh` | Settings of the VM; logging and validators shared with the cluster |
 | `scripts/prune-caches.sh` | Nightly cron: prunes caches by size, least recently used first |
 | `scripts/self-test.sh` | Host health check, run by the weekly heartbeat |
 | `config/` | Examples for `/etc/pipeline-tools/host.conf` and `registry-allowlist` |
+| `slurm/` | The cluster side of `E2E_BACKEND=slurm` |
 
 Shell scripts rather than Ansible: there is one VM, the scripts can be re-run on the live VM to update it, and they are checked with `shellcheck`. cloud-init only bootstraps them.
 
@@ -66,10 +71,10 @@ The trusted code on the runner is restricted twice. The runner group allows only
 
    ```console
    git clone --branch <tag> https://github.com/nipoppy/pipeline-tools.git /usr/local/src/pipeline-tools
-   /usr/local/src/pipeline-tools/infra/provision/setup-host.sh --volume /dev/vdb --freesurfer-license /path/to/license.txt
+   /usr/local/src/pipeline-tools/infra/provision/setup-host.sh --volume <device> --freesurfer-license /path/to/license.txt
    ```
 
-   It never reformats a volume that already has a filesystem. Without `--freesurfer-license`, install the license later (see below).
+   `<device>` is the attached volume: check it with `lsblk`, where it is the 250 GB disk with no mount point (often `/dev/vdb`). A device without a filesystem is formatted, so a wrong device loses its data. It never reformats a volume that already has a filesystem. Without `--freesurfer-license`, install the license later (see below).
 3. Edit `/etc/pipeline-tools/host.conf` and `registry-allowlist` if needed.
 4. Check the host: `sudo -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh`.
 
@@ -134,7 +139,7 @@ shred -u /path/to/new/license.txt
   git -C /usr/local/src/pipeline-tools checkout <tag>
   ```
 
-  Then re-run `setup-host.sh`. It reinstalls the scripts and hooks and restarts the runner services.
+  Then re-run `setup-host.sh` as root, without `--volume`: the volume is already mounted and in `/etc/fstab`. Check that first with `findmnt /srv/nipoppy-pipelines-e2e-runner`. It reinstalls the scripts and hooks and restarts the runner services.
 - **Rebuild the VM:** create a new instance from the same user data and attach the existing volume. The caches, license and runner registrations (`/srv/nipoppy-pipelines-e2e-runner/runners`) are on the volume. Re-run `install-runner.sh` with the same arguments: it only reinstalls the services. If the volume is lost, register again with new tokens and delete the old offline runners in the org settings.
 
 ## Heartbeat
