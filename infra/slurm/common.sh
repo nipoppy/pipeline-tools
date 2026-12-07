@@ -67,7 +67,7 @@ load_modules() {
         source /etc/profile || true
     fi
     # shellcheck disable=SC2086  # a space-separated list of modules
-    module --quiet load $MODULES || die "can't load modules: $MODULES"
+    module load $MODULES || die "can't load modules: $MODULES"
     set -u
 }
 load_modules
