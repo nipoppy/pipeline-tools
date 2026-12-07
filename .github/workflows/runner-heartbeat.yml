@@ -37,6 +37,9 @@ jobs:
       - name: Host self-test
         run: cd / && sudo -n -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh
 
+      - name: Cluster connection (E2E_BACKEND=slurm only)
+        run: cd / && /usr/local/lib/pipeline-tools/slurm-submit.sh --check
+
   watch:
     name: watch
     runs-on: ubuntu-latest

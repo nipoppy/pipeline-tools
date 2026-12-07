@@ -7,6 +7,7 @@ run (invalid input or an internal error).
 from __future__ import annotations
 
 import hashlib
+import json
 import subprocess
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -1178,3 +1179,65 @@ def request_inclusion_command(
     except (ZenodoAPIError, httpx.HTTPError) as error:
         raise SetupError(f"Community inclusion request failed: {error}") from None
     click.echo(f"Requested inclusion of Zenodo record {record_id}.")
+
+
+@main.command("e2e-inputs")
+@click.argument("bundles", nargs=-1, required=True, metavar="PIPELINES...")
+@click.option(
+    "--repo-root",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=".",
+    help="Repo root. Pipelines must be inside it.",
+)
+@click.option(
+    "--config-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    show_default=f"<repo root>/{CONFIG_DIRNAME}",
+    help="Directory with setup.yml.",
+)
+@click.option(
+    "--output",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    show_default="standard output",
+    help="Write the JSON to this path.",
+)
+def e2e_inputs_command(
+    bundles: tuple[str, ...],
+    repo_root: Path,
+    config_dir: Path | None,
+    output_path: Path | None,
+) -> None:
+    """Write, as JSON, what the end-to-end tier needs for PIPELINES.
+
+    For each pipeline: the image digest, the cache-fetch arguments of the image
+    and the dataset, and the Slurm resources. Image tags are resolved to digests
+    here, so this needs network access. Give the file to the end-to-end run in
+    $PIPELINE_TOOLS_E2E_INPUTS to make it use the same digests. Pipelines the tier
+    would skip are listed under "skipped" with the reason.
+
+    \b
+    Exit codes:
+      0  written
+      2  invalid input
+    """
+    # Imported here: importing a tier registers its checks.
+    from nipoppy_pipeline_tools.tiers.end_to_end import inputs as e2e_inputs
+
+    _require_parent(output_path, "--output")
+    try:
+        config = load_config(config_dir or repo_root / CONFIG_DIRNAME)
+        all_bundles = discover_bundles(repo_root, config.setup.pipeline_globs)
+        if any(b.startswith("zenodo:") for b in bundles):
+            raise SetupError("zenodo:<id> pipelines aren't supported yet.")
+        selected = [Bundle.from_dir(b) for b in bundles]
+        for bundle in selected:
+            relative_path(bundle.path, repo_root)
+    except (ValueError, FileNotFoundError) as error:
+        raise SetupError(str(error)) from None
+    ctx = CheckContext(repo_root=repo_root, config=config, bundles=all_bundles)
+    text = json.dumps(e2e_inputs.inputs_file(selected, ctx), indent=2) + "\n"
+    if output_path:
+        output_path.write_text(text)
+    else:
+        click.echo(text, nl=False)

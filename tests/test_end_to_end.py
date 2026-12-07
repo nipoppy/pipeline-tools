@@ -7,19 +7,25 @@ import sys
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
+from nipoppy.layout import DatasetLayout
+from pydantic import ValidationError
 
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG, SAFETY_CHECK_IDS
-from nipoppy_pipeline_tools.config import ChecksConfig, Setup
+from nipoppy_pipeline_tools.cli import main
+from nipoppy_pipeline_tools.config import ChecksConfig, Setup, SlurmResources
 from nipoppy_pipeline_tools.findings import Tier, TierResult, TierStatus
 from nipoppy_pipeline_tools.tiers import end_to_end as e2e
 from nipoppy_pipeline_tools.tiers.base import CheckContext
 from nipoppy_pipeline_tools.tiers.end_to_end import checks as e2e_checks
+from nipoppy_pipeline_tools.tiers.end_to_end import inputs as e2e_inputs
 from nipoppy_pipeline_tools.tiers.end_to_end import run as e2e_run
 from nipoppy_pipeline_tools.tiers.runner import run_tier
 from nipoppy_pipeline_tools.tiers.simulation import registry
 
 DATA = Path(__file__).parent / "data" / "simulation"
+TOOL_PATH = "pipelines/processing/tool-1.0.0"
 DIGEST = "docker.io/example/tool@sha256:" + "a" * 64
 E2E_IDS = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == Tier.END_TO_END}
 
@@ -443,3 +449,169 @@ def test_read_only_dataset_is_not_modified(tmp_path, repo, fake_root):
         dataset.chmod(0o755)
     assert sorted(p.relative_to(dataset) for p in dataset.rglob("*")) == before
     assert result.status == TierStatus.PASSED, result.findings
+
+
+class TestMountRoot:
+    def test_variables_moved(self, monkeypatch):
+        monkeypatch.setenv(e2e_run.MOUNT_ROOT_ENV, "/cluster/cache/")
+        moved = e2e_run.mounted_variables(
+            {
+                "A": "/opt/pipeline-tools/licenses/l.txt",
+                "B": "/opt/pipeline-tools",
+                "C": "/opt/pipeline-toolsX/l.txt",
+                "D": "sloppy",
+            }
+        )
+        assert moved == {
+            "A": "/cluster/cache/licenses/l.txt",
+            "B": "/cluster/cache",
+            "C": "/opt/pipeline-toolsX/l.txt",
+            "D": "sloppy",
+        }
+
+    def test_unchanged_without_variable(self, monkeypatch):
+        monkeypatch.delenv(e2e_run.MOUNT_ROOT_ENV, raising=False)
+        variables = {"A": "/opt/pipeline-tools/licenses/l.txt"}
+        assert e2e_run.mounted_variables(variables) == variables
+
+    def test_study_gets_moved_paths(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv(e2e_run.MOUNT_ROOT_ENV, "/cluster/cache")
+        run(tmp_path, repo)
+        study = tmp_path / "work" / "end_to_end" / "tool-1.0.0"
+        config = DatasetLayout(dpath_root=study).fpath_config.read_text()
+        assert "/cluster/cache/licenses/l.txt" in config
+        assert "/opt/pipeline-tools" not in config
+
+
+def write_inputs(tmp_path, monkeypatch, data) -> Path:
+    path = tmp_path / "inputs.json"
+    path.write_text(json.dumps(data))
+    monkeypatch.setenv(e2e_inputs.INPUTS_ENV, str(path))
+    return path
+
+
+class TestPrefetchedInputs:
+    def test_digest_from_inputs_file(self, tmp_path, repo, fake_root, monkeypatch):
+        other = "docker.io/example/tool@sha256:" + "c" * 64
+        write_inputs(
+            tmp_path,
+            monkeypatch,
+            {
+                "schema_version": 1,
+                "pipelines": {
+                    "pipelines/processing/tool-1.0.0": {"image_digest": other}
+                },
+            },
+        )
+        result = run(tmp_path, repo)
+        assert result.extras["image_digest"] == other
+        fetched = (fake_root / "fetch.log").read_text().splitlines()
+        assert fetched[0] == f"image docker://{other}"
+
+    def test_skip_reason_from_inputs_file(self, tmp_path, repo, fake_root, monkeypatch):
+        write_inputs(
+            tmp_path,
+            monkeypatch,
+            {
+                "schema_version": 1,
+                "pipelines": {},
+                "skipped": {"pipelines/processing/tool-1.0.0": "registry down"},
+            },
+        )
+        result = run(tmp_path, repo)
+        assert result.status == TierStatus.SKIPPED
+        assert "registry down" in result.skipped_reason
+
+    def test_unreadable_inputs_file(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv(e2e_inputs.INPUTS_ENV, str(tmp_path / "missing.json"))
+        result = run(tmp_path, repo)
+        assert result.status == TierStatus.SKIPPED
+        assert "inputs file" in result.skipped_reason
+
+
+class TestInputsFile:
+    def test_entries_and_totals(self, tmp_path, repo, monkeypatch):
+        bundle = make_bundle(repo)
+        ctx = make_ctx(tmp_path, bundle, slurm={"mem": "32G", "time": "2:00:00"})
+        data = e2e_inputs.inputs_file([bundle], ctx)
+        entry = data["pipelines"]["pipelines/processing/tool-1.0.0"]
+        assert entry["image_digest"] == DIGEST
+        assert entry["image"] == ["image", f"docker://{DIGEST}"]
+        assert entry["dataset"] == ["openneuro", "ds000001", "1.0.0", "01", "01"]
+        assert entry["slurm"] == {"mem_mb": 32768, "cpus": 4, "time_minutes": 120}
+        assert data["slurm"] == entry["slurm"]
+        assert data["skipped"] == {}
+
+    def test_skipped(self, tmp_path, repo):
+        bundle = make_bundle(repo)
+        data = e2e_inputs.inputs_file([bundle], make_ctx(tmp_path, bundle, e2e=False))
+        assert data["pipelines"] == {}
+        assert (
+            "No end-to-end setup" in data["skipped"]["pipelines/processing/tool-1.0.0"]
+        )
+        assert data["slurm"] == {"mem_mb": 0, "cpus": 0, "time_minutes": 0}
+
+    def test_cli(self, tmp_path, repo, monkeypatch):
+        make_bundle(repo)
+        config_dir = repo / ".nipoppy-pipeline-tools"
+        config_dir.mkdir()
+        (config_dir / "setup.yml").write_text(
+            json.dumps(
+                {
+                    "pipelines": {
+                        "tool": {
+                            "e2e": {
+                                "data": {
+                                    "type": "openneuro",
+                                    "dataset_id": "ds000001",
+                                    "dataset_version": "1.0.0",
+                                },
+                                "participant_id": "01",
+                            }
+                        }
+                    }
+                }
+            )
+        )
+        monkeypatch.setattr(
+            registry, "resolve_digest", lambda image: "sha256:" + "d" * 64
+        )
+        monkeypatch.chdir(repo)
+        output = tmp_path / "inputs.json"
+        result = CliRunner().invoke(
+            main,
+            ["e2e-inputs", "pipelines/processing/tool-1.0.0", "--output", str(output)],
+        )
+        assert result.exit_code == 0, result.output
+        data = json.loads(output.read_text())
+        entry = data["pipelines"]["pipelines/processing/tool-1.0.0"]
+        assert entry["image_digest"] == "docker.io/example/tool@sha256:" + "d" * 64
+        assert entry["dataset"] == ["openneuro", "ds000001", "1.0.0", "01"]
+
+    def test_cli_pipeline_outside_repo(self, tmp_path, repo):
+        bundle = make_bundle(repo)
+        other = tmp_path / "other"
+        other.mkdir()
+        result = CliRunner().invoke(
+            main, ["e2e-inputs", str(bundle.path), "--repo-root", str(other)]
+        )
+        assert result.exit_code == 2
+
+
+class TestSlurmResources:
+    @pytest.mark.parametrize(
+        ("mem", "mb"), [("100", 100), ("2048K", 2), ("1G", 1024), ("1T", 1048576)]
+    )
+    def test_mem_mb(self, mem, mb):
+        assert SlurmResources(mem=mem).mem_mb == mb
+
+    @pytest.mark.parametrize("field", [{"mem": "3GB"}, {"time": "soon"}, {"cpus": 0}])
+    def test_invalid(self, field):
+        with pytest.raises(ValidationError):
+            SlurmResources(**field)
+
+    def test_merged_over_defaults(self):
+        defaults = SlurmResources(mem="16G", cpus=4, time="12:00:00")
+        merged = SlurmResources(cpus=8).merged_over(defaults)
+        assert (merged.mem, merged.cpus, merged.time) == ("16G", 8, "12:00:00")
+        assert merged.time_minutes == 720

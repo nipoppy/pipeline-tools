@@ -14,20 +14,16 @@ import os
 import re
 from pathlib import Path
 
-from nipoppy.env import PipelineTypeEnum
-
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.config import EndToEndSetup
-from nipoppy_pipeline_tools.findings import Finding, StepRun, Tier
+from nipoppy_pipeline_tools.findings import Finding, StepRun
 from nipoppy_pipeline_tools.tiers.base import (
     CheckContext,
     SkipCheck,
     SkipTier,
     register_check,
 )
-from nipoppy_pipeline_tools.tiers.end_to_end import run
-from nipoppy_pipeline_tools.tiers.simulation import registry
-from nipoppy_pipeline_tools.tiers.simulation.checks import container_uri
+from nipoppy_pipeline_tools.tiers.end_to_end import inputs, run
 
 # Names between double brackets, e.g. [[NIPOPPY_DPATH_BIDS]].
 PLACEHOLDER = re.compile(r"\[\[[A-Za-z_]\w*\]\]")
@@ -186,7 +182,7 @@ def _execution(bundle: Bundle, ctx: CheckContext) -> run.Execution:
     if cached is not None and cached.extras is ctx.extras:
         return cached
     setup = _setup(bundle, ctx)
-    digest = _image_digest(bundle, ctx)
+    digest = inputs.image_digest(bundle, ctx)
     if ctx.work_dir is None:
         raise SkipTier("No work directory was given.")
     work_dir = Path(ctx.work_dir)
@@ -205,42 +201,7 @@ def _setup(bundle: Bundle, ctx: CheckContext) -> EndToEndSetup:
     """Return the bundle's end-to-end setup, or raise SkipTier."""
     if run.CACHE_FETCH_ENV not in os.environ:
         raise SkipTier("Not on the end-to-end runner.")
-    pipeline_setup = ctx.config.setup.for_pipeline(
-        bundle.pipeline_name, bundle.pipeline_version
-    )
-    if pipeline_setup is None or pipeline_setup.e2e is None:
-        raise SkipTier(
-            f"No end-to-end setup for {bundle.pipeline_name} "
-            f"{bundle.pipeline_version} in setup.yml."
-        )
-    if bundle.pipeline_type != PipelineTypeEnum.PROCESSING:
-        kind = bundle.pipeline_type.value if bundle.pipeline_type else "unknown"
-        raise SkipTier(f"The end-to-end tier doesn't support {kind} pipelines yet.")
-    return pipeline_setup.e2e
-
-
-def _image_digest(bundle: Bundle, ctx: CheckContext) -> str:
-    """Return ``repository@sha256:...`` for the bundle's image.
-
-    Uses the simulation tier's result if there is one, else resolves the tag.
-    """
-    simulation = ctx.prior_results.get(Tier.SIMULATION)
-    digest = simulation.extras.get("image_digest") if simulation else None
-    if digest:
-        return digest
-    try:
-        uri = container_uri(bundle, ctx)
-    except SkipCheck as skip:
-        raise SkipTier(skip.reason) from skip
-    if not uri:
-        raise SkipTier("The pipeline has no CONTAINER_INFO.URI.")
-    image = registry.parse_image(uri)
-    if image is None or "[[" in uri:
-        raise SkipTier(f"Can't resolve a digest for the image {uri}.")
-    try:
-        return f"{image.name}@{registry.resolve_digest(image)}"
-    except (registry.ImageNotFoundError, registry.RegistryUnavailableError) as error:
-        raise SkipTier(f"Can't resolve the digest of {uri}: {error}") from error
+    return inputs.setup_for(bundle, ctx)
 
 
 def _timeout_minutes(bundle: Bundle, ctx: CheckContext) -> int:
@@ -265,16 +226,9 @@ def _execute(
     if setup.session_id is not None:
         execution.extras["session_id"] = setup.session_id
     timeout = _timeout_minutes(bundle, ctx) * 60
+    image_args, dataset_args = inputs.fetch_args(setup, digest)
     try:
-        sif = run.cache_fetch("image", f"docker://{digest}")
-        dataset_args = [
-            "openneuro",
-            data.dataset_id,
-            data.dataset_version,
-            setup.participant_id,
-        ]
-        if setup.session_id is not None:
-            dataset_args.append(setup.session_id)
+        sif = run.cache_fetch(*image_args)
         dataset_root = run.cache_fetch(*dataset_args)
     except run.FetchError as error:
         execution.error = f"Couldn't fetch inputs: {error}"
@@ -286,7 +240,7 @@ def _execute(
         study = run.create_study(
             bundle,
             setup,
-            dict(pipeline_setup.variables),
+            run.mounted_variables(pipeline_setup.variables),
             dataset_root,
             sif,
             execution.work_dir

@@ -8,6 +8,11 @@ pipeline_globs:
 #   - <your community's id>
 e2e_defaults:
   timeout_minutes: 720
+  # Resources of the job when the tier runs on a Slurm cluster.
+  slurm:
+    mem: 16G
+    cpus: 4
+    time: "12:00:00"
 pipelines:
   fmriprep:                  # every fmriprep version...
     # Paths as seen by Nipoppy in the end-to-end job container, which mounts the
@@ -26,6 +31,9 @@ pipelines:
         default:
           sloppy: true
       timeout_minutes: 600
+      slurm:                 # unset fields come from e2e_defaults.slurm
+        mem: 32G
+        cpus: 8
     versions:
       "20.2.7":              # ...except this one, which replaces the block above
         variables:

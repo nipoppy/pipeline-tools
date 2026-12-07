@@ -58,13 +58,13 @@ Two files in `<repo root>/.nipoppy-pipeline-tools/`. A missing file means defaul
 
 Per-pipeline setup is keyed by pipeline name. An entry under `versions:` replaces the pipeline-level setup for that version. Names and versions are never parsed from strings.
 
-Pipeline `variables` are one set for both the simulation and end-to-end tiers. Values are paths as seen by Nipoppy in the end-to-end job container, which mounts the VM's caches under `/opt/pipeline-tools`: `licenses/` (e.g. `licenses/freesurfer.txt`), `templateflow/` and `data/` (constants `E2E_*` in `config.py`). The simulation tier only renders them into commands, so they don't need to exist there.
+Pipeline `variables` are one set for both the simulation and end-to-end tiers. Values are paths as seen by Nipoppy in the end-to-end job container, which mounts the VM's caches under `/opt/pipeline-tools`: `licenses/` (e.g. `licenses/freesurfer.txt`), `templateflow/` and `data/` (constants `E2E_*` in `config.py`). The simulation tier only renders them into commands, so they don't need to exist there. Where the caches are somewhere else, e.g. on a Slurm cluster, the end-to-end tier replaces the `/opt/pipeline-tools` prefix of every variable value that starts with it (the whole value, or up to a `/`) with `$PIPELINE_TOOLS_MOUNT_ROOT`. Other values are left as they are.
 
 A pipeline entry applies to every pipeline type with that name. Use `versions:` to give same-named pipelines of different types different setups.
 
 `pipeline_globs` and `reference` must be relative to the repo root, without `..`. Pipelines must be inside the repo root. In a git repo, discovery skips pipelines whose `config.json` isn't tracked by git.
 
-End-to-end test data is set in `e2e.data`, with a `type`. The only type so far is `openneuro` (`dataset_id`, `dataset_version`); new types are added to the same field. `e2e.participant_id` and `e2e.session_id` choose what to run; `e2e.steps` the steps (default: every step with a descriptor or invocation file, in pipeline order). `e2e.invocation_overrides` maps a step name to Boutiques input ids and values that are merged (top-level keys replace) over that step's invocation in the study's installed copy of the pipeline, for the real run only; the file is restored afterwards. Bidsification and extraction pipelines aren't supported by the end-to-end tier yet.
+End-to-end test data is set in `e2e.data`, with a `type`. The only type so far is `openneuro` (`dataset_id`, `dataset_version`); new types are added to the same field. `e2e.participant_id` and `e2e.session_id` choose what to run; `e2e.steps` the steps (default: every step with a descriptor or invocation file, in pipeline order). `e2e.invocation_overrides` maps a step name to Boutiques input ids and values that are merged (top-level keys replace) over that step's invocation in the study's installed copy of the pipeline, for the real run only; the file is restored afterwards. Bidsification and extraction pipelines aren't supported by the end-to-end tier yet. `e2e.slurm` (`mem` in Slurm's `--mem` syntax, e.g. `32G`; `cpus`; `time` in Slurm's `--time` syntax) sets the job's resources when the tier runs on a Slurm cluster. Unset fields come from `e2e_defaults.slurm` (default `16G`, 4 CPUs, `12:00:00`). The cluster caps them at its own limits.
 
 ## Policy
 
@@ -110,7 +110,11 @@ nipoppy-pipeline-tools publish <pipeline> --zenodo-token-file <token file> \
   [--end-to-end-report <report.json>]
 nipoppy-pipeline-tools publish --changed-since <ref> --zenodo-token-file <token file> \
   [--community] [--yes] [--summary <path>]
+nipoppy-pipeline-tools e2e-inputs PIPELINE ... [--repo-root .] \
+  [--config-dir .nipoppy-pipeline-tools] [--output inputs.json]
 ```
+
+`e2e-inputs` writes, as JSON, what the end-to-end tier needs for each pipeline, so that a Slurm cluster can fetch it before the offline job runs. It resolves image tags to digests, so it needs network access. The file has `schema_version` (1), `pipelines` (keyed by pipeline path relative to the repo root: `image_digest`, `image` and `dataset` as cache-fetch arguments, and `slurm` with `mem_mb`, `cpus` and `time_minutes`, defaults filled in), `skipped` (pipeline path to the reason the tier would skip it) and `slurm` for one job that runs every pipeline in turn (the largest `mem_mb` and `cpus`, the sum of `time_minutes`). It exits 0, or 2 on invalid input. The tier and this command share one function, so the two list the same items.
 
 `check` also takes `--markdown <path>` (the Markdown summary above) and `--changed-since <ref>`. It always ends by printing the number of pipelines checked and failed, then each failure and each non-exempted warning as `<pipeline>/<file>: <check id>: <message>`. `--github-annotations` also prints each of them as a GitHub Actions `::error` or `::warning` command for the finding's file (the pipeline's `config.json` when the finding has none); the composite action passes it.
 
@@ -185,7 +189,7 @@ index.json               # our own index of concepts and their latest versions
 
 ## End-to-end runtime on the VM
 
-These are the interfaces between the VM setup (`infra/`) and the end-to-end tier:
+These are the interfaces between the VM setup (`infra/`) and the end-to-end tier. On a Slurm cluster (`infra/slurm/README.md`), the caches are read-write directories of the cluster account, `$PIPELINE_TOOLS_MOUNT_ROOT` points to them, and `$PIPELINE_TOOLS_CACHE_FETCH` only looks items up (`cache-fetch.sh --lookup-only`), because they were fetched before the job:
 
 - **Read-only caches** under `/opt/pipeline-tools`: `licenses/`, `templateflow/`, `data/` (OpenNeuro datasets at `data/openneuro/<dataset_id>/<dataset_version>`) and `containers/` (`<sha256>.sif`, one per image digest). Constants `E2E_*` in `config.py`.
 - **Filling the caches.** The job can't write the caches. The end-to-end tier asks for each item with the command in `$PIPELINE_TOOLS_CACHE_FETCH` and uses the path it prints: `… image docker://<repo>@sha256:<digest>`, `… openneuro <dataset_id> <dataset_version> <participant_id> [<session_id>]`, `… templateflow <template>`. It calls it even when the item is already cached, because the call also marks the item as recently used for cache pruning.
@@ -195,7 +199,7 @@ These are the interfaces between the VM setup (`infra/`) and the end-to-end tier
 
 ## End-to-end tier
 
-Preconditions, each a `SkipTier`: `$PIPELINE_TOOLS_CACHE_FETCH` is set; the pipeline has an `e2e` setup; it is a processing pipeline; `--work-dir` is given; the image digest is known (the simulation tier's `image_digest`, else resolved from the image tag with the simulation tier's registry helper). The runner has already refused the tier unless the static safety checks ran and none failed.
+Preconditions, each a `SkipTier`: `$PIPELINE_TOOLS_CACHE_FETCH` is set; the pipeline has an `e2e` setup; it is a processing pipeline; `--work-dir` is given; the image digest is known. The digest comes from the `e2e-inputs` file in `$PIPELINE_TOOLS_E2E_INPUTS` if that is set (the tier skips a pipeline that isn't in it, with the file's reason). Otherwise it is the simulation tier's `image_digest`, else it is resolved from the image tag with the simulation tier's registry helper. The runner has already refused the tier unless the static safety checks ran and none failed.
 
 The tier fetches the image (`image docker://<repo>@sha256:<digest>`) and the dataset (`openneuro ...`), builds a study, then runs everything once, on the first check; each check reads the outcome.
 

@@ -2,6 +2,8 @@
 
 The `end-to-end` tier runs pipelines on real test data on one Alliance cloud VM, through a persistent GitHub self-hosted runner. This directory holds everything needed to build that VM. Nothing here holds a secret, a token or a hostname.
 
+With `E2E_BACKEND=slurm` in `host.conf`, the VM sends each job to a Slurm cluster instead of running it; see [`slurm/README.md`](slurm/README.md). The rest of this page describes the VM, which is the same with either backend.
+
 Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and its jobs are capped at RAM minus `JOB_MEMORY_RESERVE_GB`), a 250 GB volume attached as `/dev/vdb`, no GPU, root access, outbound internet. Inbound, only SSH from admin addresses: the runner only makes outbound HTTPS connections.
 
 | Path | What |
@@ -10,12 +12,15 @@ Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and
 | `provision/setup-host.sh` | Idempotent host setup (packages, users, caches, mounts, sudo rules, cron). Re-run to update |
 | `provision/install-runner.sh` | Registers one runner and installs it as a systemd service |
 | `hooks/job-started.sh`, `hooks/job-completed.sh` | Runner job hooks: refuse forks and workflows not in `ALLOWED_WORKFLOWS`, wipe workspaces and job directories |
-| `scripts/submit.sh` | Called by `e2e.yml`: takes the host lock, hands the job to the job user |
+| `scripts/submit.sh` | Called by `e2e.yml`: takes the host lock, hands the job to the job user, or to `slurm-submit.sh` |
+| `scripts/slurm-submit.sh` | Runs the job on the Slurm cluster over SSH (`E2E_BACKEND=slurm`) |
 | `scripts/run-e2e.sh` | Runs the CLI in a fresh job directory as the job user |
 | `scripts/cache-fetch.sh` | The only way into the caches (images by digest, OpenNeuro, TemplateFlow) |
+| `scripts/common.sh`, `scripts/lib.sh` | Settings of the VM; logging and validators shared with the cluster |
 | `scripts/prune-caches.sh` | Nightly cron: prunes caches by size, least recently used first |
 | `scripts/self-test.sh` | Host health check, run by the weekly heartbeat |
 | `config/` | Examples for `/etc/pipeline-tools/host.conf` and `registry-allowlist` |
+| `slurm/` | The cluster side of `E2E_BACKEND=slurm` |
 
 Shell scripts rather than Ansible: there is one VM, the scripts can be re-run on the live VM to update it, and they are checked with `shellcheck`. cloud-init only bootstraps them.
 

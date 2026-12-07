@@ -1,0 +1,68 @@
+# shellcheck shell=bash disable=SC2034  # settings are used by the sourcing scripts
+# Settings and helpers of the end-to-end scripts on the Slurm cluster. Sourced,
+# not run. Installed next to lib.sh, cache-fetch.sh and cluster.conf.
+#
+# The scripts run as the cluster account: from the robot node SSH key's forced
+# command (wrapper.sh), or as a Slurm job (job.sh). Settings come only from the
+# defaults below and cluster.conf.
+
+# Unset under env -i and in some Slurm environments.
+USER=${USER:-$(id -un)}
+
+# --- Defaults (override in cluster.conf) ----------------------------------------
+PC_LIB=${BASH_SOURCE[0]%/*}
+CACHE_ROOT=/project/def-jbpoline/$USER/pipeline-tools-cache
+JOBS_ROOT=/scratch/$USER/pipeline-tools-e2e/jobs
+SLURM_ACCOUNT=rrg-jbpoline
+JOB_NAME_PREFIX=nipoppy-e2e-
+# Modules loaded before running anything. They must give python3 and apptainer.
+# Empty: use what is on PATH.
+MODULES="StdEnv/2023 python/3.12 apptainer"
+# Upper limits on what a job may ask for.
+MAX_MEM_MB=65536
+MAX_CPUS=16
+MAX_TIME_MINUTES=4320
+# Largest input tar that stage accepts, in MB.
+MAX_INPUT_MB=200
+# Job directories older than this are deleted by the next stage.
+JOB_MAX_AGE_DAYS=7
+LOG_MAX_MB=20
+PIPELINE_TOOLS_PACKAGE=nipoppy-pipeline-tools
+PIPELINE_TOOLS_GIT_URL=https://github.com/nipoppy/pipeline-tools.git
+TOOLS_REQUIREMENTS="uv openneuro-py templateflow"
+
+# shellcheck source=../scripts/lib.sh
+source "$PC_LIB/lib.sh"
+
+if [[ -r $PC_LIB/cluster.conf ]]; then
+    # shellcheck source=cluster.conf.example
+    source "$PC_LIB/cluster.conf"
+fi
+
+# On the cluster, the job sees the caches where they are.
+MOUNT_ROOT=$CACHE_ROOT
+CACHE_USER=$(id -un)
+CACHE_LOCK_FILE=$CACHE_ROOT/.lock
+REGISTRY_ALLOWLIST=$PC_LIB/registry-allowlist
+LICENSE_FILE=$CACHE_ROOT/licenses/freesurfer.txt
+TOOLS_VENV=$PC_LIB/venv
+# Wrapper actions and their outcome, one line each.
+AUDIT_LOG=${JOBS_ROOT%/*}/wrapper.log
+# A job id, as printed by stage.
+JOB_ID_PATTERN='^job\.[A-Za-z0-9]{10}$'
+
+# Load MODULES. A forced SSH command runs in a non-login shell, which hasn't
+# set up the module command.
+load_modules() {
+    [[ -n $MODULES ]] || return 0
+    set +u
+    if ! type module &>/dev/null; then
+        # shellcheck disable=SC1091
+        source /etc/profile || true
+    fi
+    # shellcheck disable=SC2086  # a space-separated list of modules
+    module --quiet load $MODULES || die "can't load modules: $MODULES"
+    set -u
+}
+load_modules
+TOOLS_PATH=$TOOLS_VENV/bin:$PATH

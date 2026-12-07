@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shlex
 import shutil
 import signal
@@ -29,7 +28,11 @@ from nipoppy.utils.utils import load_json
 from nipoppy.workflows.processing_runner import ProcessingRunner
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
-from nipoppy_pipeline_tools.config import EndToEndSetup
+from nipoppy_pipeline_tools.config import (
+    E2E_MOUNT_ROOT,
+    EndToEndSetup,
+    parse_hpc_time,
+)
 from nipoppy_pipeline_tools.nipoppy_cli import (
     LAYOUT_ARGS,
     executable,
@@ -44,6 +47,7 @@ from nipoppy_pipeline_tools.tiers.simulation.study import (
 )
 
 CACHE_FETCH_ENV = "PIPELINE_TOOLS_CACHE_FETCH"
+MOUNT_ROOT_ENV = "PIPELINE_TOOLS_MOUNT_ROOT"
 END_TO_END_DIRNAME = "end_to_end"
 LOGS_DIRNAME = "logs"
 # Seconds between SIGTERM and SIGKILL when a step times out.
@@ -51,8 +55,6 @@ TERMINATE_GRACE_SECONDS = 30
 POLL_SECONDS = 0.2
 TIMEOUT_EXIT_CODE = 124
 STATUS_SUCCESS = ProcessingStatusTable.status_success
-
-_HPC_TIME = re.compile(r"^(?:(?P<days>\d+)-)?(?P<rest>\d+(?::\d+){0,2})$")
 
 
 class FetchError(Exception):
@@ -141,6 +143,25 @@ def cache_fetch(*args: str) -> Path:
     if not path.exists():
         raise FetchError(f"{what} printed {path}, which doesn't exist.")
     return path
+
+
+def mounted_variables(variables: dict[str, str]) -> dict[str, str]:
+    """Return ``variables`` with paths moved to $PIPELINE_TOOLS_MOUNT_ROOT.
+
+    A value that is /opt/pipeline-tools or starts with /opt/pipeline-tools/ gets
+    that prefix replaced. Other values, and all values if the variable isn't
+    set, are returned unchanged.
+    """
+    root = os.environ.get(MOUNT_ROOT_ENV, "").rstrip("/")
+    prefix = str(E2E_MOUNT_ROOT)
+    if not root:
+        return dict(variables)
+    return {
+        name: root + value[len(prefix) :]
+        if value == prefix or value.startswith(prefix + "/")
+        else value
+        for name, value in variables.items()
+    }
 
 
 def run_logged(args: list[str], log: Path, timeout_seconds: float) -> ProcessRun:
@@ -305,28 +326,6 @@ def _runner(study_root: Path, bundle: Bundle, step: str | None = None):
         pipeline_step=step,
         simulate=True,
     )
-
-
-def parse_hpc_time(value: Any) -> float | None:
-    """Return seconds for a Slurm-style time limit, or None if not understood.
-
-    Accepts ``minutes``, ``minutes:seconds``, ``hours:minutes:seconds`` and,
-    with a ``days-`` prefix, ``days-hours``, ``days-hours:minutes`` and
-    ``days-hours:minutes:seconds``.
-    """
-    if isinstance(value, bool) or not isinstance(value, str | int):
-        return None
-    match = _HPC_TIME.match(str(value).strip())
-    if match is None:
-        return None
-    numbers = [int(n) for n in match.group("rest").split(":")]
-    if match.group("days") is None:
-        units = {1: [60], 2: [60, 1], 3: [3600, 60, 1]}[len(numbers)]
-        total = 0
-    else:
-        units = [3600, 60, 1][: len(numbers)]
-        total = int(match.group("days")) * 86400
-    return float(total + sum(n * u for n, u in zip(numbers, units, strict=True)))
 
 
 def merge_invocation(fpath: Path, overrides: dict[str, Any]) -> Callable[[], None]:

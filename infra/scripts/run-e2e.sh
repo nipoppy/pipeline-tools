@@ -61,22 +61,7 @@ base_env=(
 )
 
 # --- Install the pinned pipeline-tools into a fresh venv ----------------------
-if [[ $spec =~ ^[0-9a-f]{40}$ ]]; then
-    # Only commits reachable from a branch or tag of the upstream repo: GitHub
-    # also serves fork commits by SHA through the upstream URL.
-    src=$job/pipeline-tools-src
-    env -i "${base_env[@]}" git clone --quiet --no-checkout --filter=blob:none \
-        "$PIPELINE_TOOLS_GIT_URL" "$src" >&2
-    if [[ -z $(git -C "$src" for-each-ref --contains "$spec" refs/remotes refs/tags 2>/dev/null) ]]; then
-        die "commit $spec isn't on a branch or tag of $PIPELINE_TOOLS_GIT_URL"
-    fi
-    env -i "${base_env[@]}" git -C "$src" -c advice.detachedHead=false checkout --quiet "$spec" >&2
-    install_spec=$src
-else
-    install_spec="$PIPELINE_TOOLS_PACKAGE==$spec"
-fi
-env -i "${base_env[@]}" uv venv --quiet "$job/venv" >&2
-env -i "${base_env[@]}" uv pip install --quiet --python "$job/venv/bin/python" "$install_spec" >&2
+install_pipeline_tools "$spec" "$job/venv" "$job/pipeline-tools-src" "${base_env[@]}"
 
 # --- Run the tier --------------------------------------------------------------
 config_args=()

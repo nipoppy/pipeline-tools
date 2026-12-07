@@ -1,0 +1,27 @@
+# shellcheck shell=bash disable=SC2034  # read by the scripts that source it
+# Settings of the end-to-end scripts on the Slurm cluster, installed as
+# cluster.conf next to them. Sourced by common.sh; unset values use the defaults
+# there.
+
+# Persistent caches: containers/, data/, templateflow/, licenses/. About 15 GB
+# of TemplateFlow, 100 GB of images, plus test data.
+CACHE_ROOT=/project/def-jbpoline/$USER/pipeline-tools-cache
+
+# One directory per job, deleted after its results are sent.
+JOBS_ROOT=/scratch/$USER/pipeline-tools-e2e/jobs
+
+# Allocation the jobs are charged to (sbatch --account).
+SLURM_ACCOUNT=rrg-jbpoline
+
+# Slurm job names are this prefix plus the job id.
+JOB_NAME_PREFIX=nipoppy-e2e-
+
+# Modules loaded on the robot node and in the job. They must give python3 and
+# apptainer.
+MODULES="StdEnv/2023 python/3.12 apptainer"
+
+# Upper limits on what a pipeline's setup.yml may ask for. Larger requests are
+# cut to these.
+MAX_MEM_MB=65536
+MAX_CPUS=16
+MAX_TIME_MINUTES=4320

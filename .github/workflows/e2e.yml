@@ -26,7 +26,7 @@ on:
         type: string
         default: ""
       timeout-minutes:
-        description: "Job timeout, including waiting for another end-to-end job to finish. Default: 780 (13 hours)."
+        description: "Job timeout, including waiting for another end-to-end job to finish and, on a Slurm cluster, in the queue. Default: 780 (13 hours)."
         type: number
         default: 780
     outputs:

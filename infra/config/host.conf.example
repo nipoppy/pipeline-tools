@@ -40,3 +40,16 @@ TOOLS_REQUIREMENTS="openneuro-py templateflow"
 # weekly. Pipelines run without network, so every template they use must be
 # here. "all" fetches every template (about 12 GB); otherwise list names.
 TEMPLATEFLOW_PREFETCH="all"
+
+# Where end-to-end jobs run: "local" on this host, or "slurm" as Slurm jobs on
+# a cluster (see infra/slurm/README.md).
+E2E_BACKEND=local
+
+# With E2E_BACKEND=slurm: the cluster's robot node and the account to log in
+# as. The key is /etc/pipeline-tools/ssh/id_ed25519-cc_robot, and the robot
+# node's host key must be in /etc/pipeline-tools/ssh/known_hosts.
+SLURM_HOST=""
+SLURM_USER=""
+
+# Seconds between checks of the Slurm job's state.
+SLURM_POLL_SECONDS=60

@@ -1,0 +1,140 @@
+# End-to-end jobs on a Slurm cluster
+
+With `E2E_BACKEND=slurm` in `/etc/pipeline-tools/host.conf`, the end-to-end runner VM doesn't run pipelines itself. It sends each job to an Alliance cluster (Rorqual), where the job runs as a Slurm job on a compute node. The VM stays the GitHub runner: the workflow, the runner, the hooks and the host lock are unchanged.
+
+```text
+GitHub ─► runner on the VM ─ssh (restricted key)─► robot node: wrapper.sh ─sbatch─► compute node (offline)
+              ▲                                       │ prefetch (internet)
+              └──────── report and logs (tar on stdout) ◄┘
+```
+
+| File | Where | What |
+| --- | --- | --- |
+| `wrapper.sh` | cluster | The SSH key's forced command: the only actions the VM can run |
+| `prefetch.sh` | cluster | Installs the pinned pipeline-tools and fetches the job's inputs (robot node, internet) |
+| `job.sh` | cluster | The Slurm job: runs the tier offline |
+| `common.sh`, `cluster.conf.example` | cluster | Settings |
+| `install.sh` | cluster | Installs or updates all of the above |
+| `../scripts/cache-fetch.sh`, `../scripts/lib.sh` | both | The same cache script and validators as on the VM |
+| `../scripts/slurm-submit.sh` | VM | Called by `submit.sh`: drives the actions over SSH |
+
+## Wrapper actions
+
+The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper reads `$SSH_ORIGINAL_COMMAND` and accepts only these actions. Anything else exits 2.
+
+| Action | stdin | stdout | Does |
+| --- | --- | --- | --- |
+| `stage --pipeline-tools SPEC --timeout-minutes N -- PIPELINE...` | tar with `repo/` and optionally `config/` | the job id | Validates the arguments as `submit.sh` does and unpacks the tar (at most `MAX_INPUT_MB`) into a new job directory. Deletes job directories older than `JOB_MAX_AGE_DAYS` |
+| `prefetch JOB` | | | Runs `prefetch.sh` (progress on stderr) |
+| `submit JOB` | | the Slurm job id | Submits `job.sh` with the resources from `setup.yml`, capped |
+| `status JOB` | | one line | `staged`, `prefetched`, `active <Slurm state>`, `done <exit code>` or `ended <Slurm state>` (the job ended without writing an exit code, e.g. `TIMEOUT`) |
+| `status none` | | `none` | Connection check (heartbeat) |
+| `cancel JOB` | | | `scancel` if submitted, else deletes the job directory |
+| `results JOB` | | tar of the job's `out/` | Then deletes the job directory |
+
+`JOB` must match `job.` plus 10 letters or digits, and be a directory that `stage` made. The wrapper never runs a command or script that the VM sends. The job script is the wrapper's own `job.sh`, and its arguments are validated values. The Slurm resources come from the `e2e-inputs` output (`setup.yml`), as whole numbers. They are cut to `MAX_MEM_MB`, `MAX_CPUS`, `MAX_TIME_MINUTES` and to the job's `--timeout-minutes`. Each action is logged with the caller's address and exit code in `wrapper.log`, next to the jobs directory.
+
+## Job directory
+
+`JOBS_ROOT/<job id>/` (on `/scratch`):
+
+| Path | Written by | What |
+| --- | --- | --- |
+| `.staged`, `spec`, `minutes`, `pipelines` | stage | Validated arguments |
+| `input/repo`, `input/config` | stage | The checkout and the config directory |
+| `venv/` | prefetch | The pinned pipeline-tools |
+| `inputs.json` | prefetch | `nipoppy-pipeline-tools e2e-inputs` output: digests, cache-fetch arguments, resources (see `docs/contracts.md`) |
+| `resources` | prefetch | `MEM_MB CPUS TIME_MINUTES` from `inputs.json` |
+| `prefetched` | wrapper | Prefetch succeeded |
+| `slurm-job-id` | submit | |
+| `out/` | job | `report.json`, `logs/`, `run-info.txt`, `inputs.json`; Slurm writes `slurm.log` |
+| `exit-code` | job | The CLI's exit code, written last (124: timed out, 143: killed) |
+| `work/`, `home/`, `tmp/`, `cache/` | job | Scratch, not sent back |
+
+## Prefetch
+
+`prefetch.sh` runs on the robot node, which has internet access:
+
+1. Installs the pinned pipeline-tools into `venv/` with uv, as `run-e2e.sh` does on the VM. A commit must be on a branch or tag of `nipoppy/pipeline-tools`.
+2. Runs `nipoppy-pipeline-tools e2e-inputs` on the staged repo, which resolves each image tag to a digest.
+3. Fetches every item into the cache with `cache-fetch.sh`, under the cache lock. On the first run it also fetches every TemplateFlow template (about 15 GB). Afterwards it doesn't, so refresh it by hand with `cache-fetch.sh templateflow-all`.
+
+The job then reads the digests from `inputs.json` (`$PIPELINE_TOOLS_E2E_INPUTS`), so it uses the images that were fetched.
+
+## Job
+
+`job.sh` runs on a compute node, without internet. It loads `MODULES`, then runs `nipoppy-pipeline-tools check --tiers end-to-end` as `run-e2e.sh` does on the VM, with:
+
+- the same `APPTAINER_*` variables: no host environment, no home, no network;
+- `APPTAINERENV_TEMPLATEFLOW_AUTOUPDATE=0`, so TemplateFlow doesn't try to write the cache;
+- `PIPELINE_TOOLS_CACHE_FETCH="cache-fetch.sh --lookup-only"`, which prints a cached path or fails, and never downloads;
+- `PIPELINE_TOOLS_MOUNT_ROOT=$CACHE_ROOT`, so the `/opt/pipeline-tools/...` variables in `setup.yml` point to the cache;
+- a timeout 10 minutes shorter than the Slurm time limit, so the logs and `run-info.txt` are still written.
+
+## Cache
+
+`CACHE_ROOT` (on `/project`) has the same layout as on the VM: `containers/<sha256>.sif`, `data/openneuro/<id>/<version>`, `templateflow/` and `licenses/freesurfer.txt`. It isn't pruned yet: watch the `/project` quota (`diskusage_report`), including the number of files.
+
+## VM side
+
+`submit.sh` takes the host lock, then runs `slurm-submit.sh`, which:
+
+1. pipes the input tar to `stage`;
+2. runs `prefetch` and `submit`;
+3. polls `status` every `SLURM_POLL_SECONDS`;
+4. pipes `results` into the output directory.
+
+The exit code is the one in `done`. `ended TIMEOUT` and the workflow's deadline give 124, and other states give 2. The deadline is `--timeout-minutes` and covers everything, including the Slurm queue. When the deadline passes or the workflow is cancelled, it runs `cancel` and then `results`, which deletes the job directory.
+
+The key is `/etc/pipeline-tools/ssh/id_ed25519-cc_robot`, owned by root, group `e2e-runners`, mode 0640. The job user can't read it. It isn't in the runner user's home, because the job hook deletes that home before each job. ssh uses only `/etc/pipeline-tools/ssh/known_hosts`, with strict host key checking.
+
+## Setting up
+
+1. **On the cluster** (login node, as the account the jobs run as):
+
+   ```console
+   git clone --branch <tag> https://github.com/nipoppy/pipeline-tools.git
+   pipeline-tools/infra/slurm/install.sh --dest ~/pipeline-tools-e2e \
+     --freesurfer-license /path/to/license.txt --templateflow
+   ```
+
+   Check `~/pipeline-tools-e2e/cluster.conf` (account, paths, modules, limits) and `registry-allowlist`. Re-run `install.sh` to update. It keeps both files.
+2. **On the VM**, as root:
+
+   ```console
+   ssh-keygen -t ed25519 -N '' -C e2e-runner -f /etc/pipeline-tools/ssh/id_ed25519-cc_robot
+   chgrp e2e-runners /etc/pipeline-tools/ssh/id_ed25519-cc_robot
+   chmod 0640 /etc/pipeline-tools/ssh/id_ed25519-cc_robot
+   ```
+
+   Find the address the cluster sees: `ssh <user>@rorqual.alliancecan.ca 'echo $SSH_CONNECTION'` (first field).
+3. **In the CCDB**, add the public key with:
+
+   ```text
+   restrict,from="<that address>",command="/home/<user>/pipeline-tools-e2e/wrapper.sh" ssh-ed25519 AAAA... e2e-runner
+   ```
+
+4. **On the VM**, as root:
+   - add the robot node's host key to `/etc/pipeline-tools/ssh/known_hosts` (`ssh-keyscan <robot node>`, then compare the fingerprints with Alliance's published ones);
+   - set `E2E_BACKEND=slurm`, `SLURM_HOST` and `SLURM_USER` in `host.conf`;
+   - re-run `setup-host.sh`;
+   - check the connection with `sudo -u <runner user> /usr/local/lib/pipeline-tools/slurm-submit.sh --check`. The weekly heartbeat runs the same check.
+
+## Isolation compared with the VM
+
+The job runs as the cluster account, not as a dedicated `e2e-job` user. A pipeline that escaped Apptainer's binds could reach everything that account can, including the cache, the scripts and other projects' files. The account owns the cache, so it can't be made truly read-only. What remains:
+
+- only maintainers can start a run (`run-e2e` label or manual dispatch);
+- containers run with `--containall --cleanenv --no-home` and no network;
+- compute nodes have no internet;
+- the key can only run the wrapper's actions, and only from the VM's address.
+
+A dedicated account or group would restore most of the VM's separation.
+
+## To verify on the cluster
+
+- The robot node's host name, and that `module` and `MODULES` load there in a forced-command session.
+- That `apptainer pull` of a large image works on the robot node, within its CPU and memory limits.
+- `flock` on the `/project` file system (the cache lock), and Apptainer binds of `/project` paths, which are symlinks.
+- Unprivileged `--net --network none` with the cluster's Apptainer.
+- That uv's packages (numpy, pandas) and the module's Python work on compute nodes.
