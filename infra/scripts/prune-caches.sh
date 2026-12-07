@@ -29,29 +29,6 @@ wipe_dir_contents "$JOBS_ROOT"
 find "$CACHE_ROOT" -maxdepth 4 -name '.partial-*' -mmin +1440 -prune \
     -exec rm -rf -- {} + 2>/dev/null || true
 
-# prune_entries MAX_GB ENTRY...: delete the oldest entries until the total size
-# is at most MAX_GB.
-prune_entries() {
-    local max_bytes=$(($1 * 1024 * 1024 * 1024))
-    shift
-    [[ $# -gt 0 ]] || return 0
-    local total=0 mtime size path
-    local -a rows=()
-    for path in "$@"; do
-        size=$(du -sb -- "$path" | cut -f1)
-        mtime=$(stat -c %Y -- "$path")
-        total=$((total + size))
-        rows+=("$mtime $size $path")
-    done
-    log "$(dirname "$1"): $((total / 1024 / 1024 / 1024)) GB in $# entries, limit $((max_bytes / 1024 / 1024 / 1024)) GB"
-    while read -r mtime size path; do
-        ((total <= max_bytes)) && break
-        log "removing $path (last used $(date -u -d "@$mtime" +%F), $((size / 1024 / 1024)) MB)"
-        rm -rf -- "$path"
-        total=$((total - size))
-    done < <(printf '%s\n' "${rows[@]}" | sort -n -k1,1)
-}
-
 shopt -s nullglob
 prune_entries "$CONTAINERS_MAX_GB" "$CACHE_ROOT"/containers/*.sif
 prune_entries "$DATA_MAX_GB" "$CACHE_ROOT"/data/openneuro/ds*/*

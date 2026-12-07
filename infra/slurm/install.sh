@@ -26,6 +26,7 @@ mkdir -p -- "$dest"
 dest=$(cd "$dest" && pwd)
 chmod -R u+w -- "$dest"
 install -m 0500 "$src/slurm/wrapper.sh" "$src/slurm/prefetch.sh" "$src/slurm/job.sh" \
+    "$src/slurm/prune-cache.sh" \
     "$src/scripts/cache-fetch.sh" "$dest/"
 install -m 0400 "$src/slurm/common.sh" "$src/scripts/lib.sh" "$dest/"
 [[ -e $dest/cluster.conf ]] || install -m 0600 "$src/slurm/cluster.conf.example" "$dest/cluster.conf"

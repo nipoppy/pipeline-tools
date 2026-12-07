@@ -10,6 +10,11 @@ CACHE_ROOT=/project/def-jbpoline/$USER/pipeline-tools-cache
 # One directory per job, deleted after its results are sent.
 JOBS_ROOT=/scratch/$USER/pipeline-tools-e2e/jobs
 
+# Cache size limits, in GB. After each prefetch, the least recently used
+# images and datasets are deleted until each is under its limit.
+CONTAINERS_MAX_GB=100
+DATA_MAX_GB=40
+
 # Allocation the jobs are charged to (sbatch --account).
 SLURM_ACCOUNT=rrg-jbpoline
 

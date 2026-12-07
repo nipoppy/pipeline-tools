@@ -13,6 +13,7 @@ GitHub ─► runner on the VM ─ssh (restricted key)─► robot node: wrapper
 | `wrapper.sh` | cluster | The SSH key's forced command: the only actions the VM can run |
 | `prefetch.sh` | cluster | Installs the pinned pipeline-tools and fetches the job's inputs (robot node, internet) |
 | `job.sh` | cluster | The Slurm job: runs the tier offline |
+| `prune-cache.sh` | cluster | Deletes the least recently used cache entries, after each prefetch |
 | `common.sh`, `cluster.conf.example` | cluster | Settings |
 | `install.sh` | cluster | Installs or updates all of the above |
 | `../scripts/cache-fetch.sh`, `../scripts/lib.sh` | both | The same cache script and validators as on the VM |
@@ -58,6 +59,7 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 1. Installs the pinned pipeline-tools into `venv/` with uv, as `run-e2e.sh` does on the VM. A commit must be on a branch or tag of `nipoppy/pipeline-tools`.
 2. Runs `nipoppy-pipeline-tools e2e-inputs` on the staged repo, which resolves each image tag to a digest.
 3. Fetches every item into the cache with `cache-fetch.sh`, under the cache lock. On the first run it also fetches every TemplateFlow template (about 15 GB). Afterwards it doesn't, so refresh it by hand with `cache-fetch.sh templateflow-all`.
+4. Prunes the cache (see Cache).
 
 The job then reads the digests from `inputs.json` (`$PIPELINE_TOOLS_E2E_INPUTS`), so it uses the images that were fetched.
 
@@ -73,7 +75,13 @@ The job then reads the digests from `inputs.json` (`$PIPELINE_TOOLS_E2E_INPUTS`)
 
 ## Cache
 
-`CACHE_ROOT` (on `/project`) has the same layout as on the VM: `containers/<sha256>.sif`, `data/openneuro/<id>/<version>`, `templateflow/` and `licenses/freesurfer.txt`. It isn't pruned yet: watch the `/project` quota (`diskusage_report`), including the number of files.
+`CACHE_ROOT` (on `/project`) has the same layout as on the VM: `containers/<sha256>.sif`, `data/openneuro/<id>/<version>`, `templateflow/` and `licenses/freesurfer.txt`. After each prefetch, `prune-cache.sh` deletes the least recently used images and datasets until each is under `CONTAINERS_MAX_GB` and `DATA_MAX_GB`, as the VM's nightly prune does:
+
+- It never deletes what the current job just fetched.
+- It skips the run while any `JOB_NAME_PREFIX` Slurm job of the account is queued or running.
+- TemplateFlow and licenses are never pruned.
+
+Run it by hand to prune now. The limits count bytes, not files: watch the `/project` file-count quota too (`diskusage_report`).
 
 ## VM side
 

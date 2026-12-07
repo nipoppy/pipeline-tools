@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prepare a staged job on the robot node, which has internet access: install
 # the pinned pipeline-tools, list the job's inputs with "nipoppy-pipeline-tools
-# e2e-inputs", and fetch them into the cache. Run by wrapper.sh.
+# e2e-inputs", fetch them into the cache, then prune the cache. Run by
+# wrapper.sh.
 #
 # Writes JOB_DIR/venv, JOB_DIR/inputs.json and JOB_DIR/resources ("MEM_MB CPUS
 # TIME_MINUTES" of the Slurm job, as asked for by setup.yml).
@@ -67,6 +68,7 @@ for entry in data["pipelines"].values():
         print("\t".join(entry[kind]))
 ')
 
+started=$(date +%s)
 if [[ ! -e $CACHE_ROOT/.templateflow-fetched ]]; then
     log "fetching every TemplateFlow template (once)"
     "$PC_LIB/cache-fetch.sh" templateflow-all >/dev/null
@@ -81,5 +83,7 @@ for request in "${requests[@]}"; do
     log "fetching ${args[*]}"
     "$PC_LIB/cache-fetch.sh" "${args[@]}" >/dev/null
 done
+# Fetching refreshed this job's entries, so pruning keeps them.
+"$PC_LIB/prune-cache.sh" --keep-since "$started" || log "warning: pruning the cache failed"
 [[ -s $LICENSE_FILE ]] || log "warning: no FreeSurfer license at $LICENSE_FILE"
 log "inputs ready"

@@ -22,6 +22,10 @@ MODULES="StdEnv/2023 python/3.12 apptainer"
 MAX_MEM_MB=65536
 MAX_CPUS=16
 MAX_TIME_MINUTES=4320
+# Cache size limits, in GB (see prune-cache.sh). TemplateFlow and licenses
+# are never pruned.
+CONTAINERS_MAX_GB=100
+DATA_MAX_GB=40
 # Largest input tar that stage accepts, in MB.
 MAX_INPUT_MB=200
 # Job directories older than this are deleted by the next stage.

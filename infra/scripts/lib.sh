@@ -37,6 +37,35 @@ install_pipeline_tools() {
     env -i "${env_args[@]}" uv pip install --quiet --python "$venv/bin/python" "$install_spec" >&2
 }
 
+# prune_entries MAX_GB ENTRY...: delete the least recently used entries (by
+# modification time) until the total size is at most MAX_GB. Entries modified
+# at or after the epoch time KEEP_SINCE (default: never) are counted but kept.
+prune_entries() {
+    local max_bytes=$(($1 * 1024 * 1024 * 1024))
+    shift
+    [[ $# -gt 0 ]] || return 0
+    local keep_since=${KEEP_SINCE:-}
+    local total=0 mtime size path
+    local -a rows=()
+    for path in "$@"; do
+        size=$(du -sb -- "$path" | cut -f1)
+        mtime=$(stat -c %Y -- "$path")
+        total=$((total + size))
+        rows+=("$mtime $size $path")
+    done
+    log "$(dirname "$1"): $((total / 1024 / 1024 / 1024)) GB in $# entries, limit $((max_bytes / 1024 / 1024 / 1024)) GB"
+    while read -r mtime size path; do
+        ((total <= max_bytes)) && break
+        if [[ -n $keep_since ]] && ((mtime >= keep_since)); then
+            log "warning: still over the limit, but the rest is in use"
+            break
+        fi
+        log "removing $path (last used $(date -u -d "@$mtime" +%F), $((size / 1024 / 1024)) MB)"
+        rm -rf -- "$path"
+        total=$((total - size))
+    done < <(printf '%s\n' "${rows[@]}" | sort -n -k1,1)
+}
+
 # --- Input validation ---------------------------------------------------------
 
 # A PyPI release (PEP 440 subset) or a 40-character commit SHA.
