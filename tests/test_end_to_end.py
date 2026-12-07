@@ -439,6 +439,15 @@ class TestRuntime:
         assert e2e_run.parse_hpc_time(value) == seconds
 
 
+def test_run_logged_strips_line_padding(tmp_path):
+    log = tmp_path / "step.log"
+    script = "print('a' + ' ' * 50); print('b\\t'); print('c', end='')"
+    result = e2e_run.run_logged([sys.executable, "-c", script], log, 60)
+    assert result.exit_code == 0
+    assert log.read_bytes() == b"a\nb\nc"
+    assert not log.with_name("step.log.partial").exists()
+
+
 def test_read_only_dataset_is_not_modified(tmp_path, repo, fake_root):
     dataset = fake_root / "dataset"
     before = sorted(p.relative_to(dataset) for p in dataset.rglob("*"))

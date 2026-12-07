@@ -164,8 +164,21 @@ def mounted_variables(variables: dict[str, str]) -> dict[str, str]:
     }
 
 
+def strip_trailing_whitespace(path: Path) -> None:
+    """Remove the whitespace at the end of each line of ``path``, in place."""
+    # Nipoppy pads every line to COLUMNS (10000, see nipoppy_cli.CONSOLE_ENV).
+    stripped = path.with_name(path.name + ".partial")
+    with path.open("rb") as source, stripped.open("wb") as target:
+        for line in source:
+            end = b"\n" if line.endswith(b"\n") else b""
+            target.write(line.rstrip(b" \t\r\n") + end)
+    stripped.replace(path)
+
+
 def run_logged(args: list[str], log: Path, timeout_seconds: float) -> ProcessRun:
     """Run ``args`` with output in ``log``; kill its process group at the timeout.
+
+    Trailing whitespace is removed from each line of ``log`` afterwards.
 
     Peak memory is the child's own ``ru_maxrss`` from ``wait4``.
     """
@@ -192,6 +205,7 @@ def run_logged(args: list[str], log: Path, timeout_seconds: float) -> ProcessRun
                 break
             time.sleep(POLL_SECONDS)
     process.returncode = 0  # already reaped by wait4
+    strip_trailing_whitespace(log)
     exit_code = TIMEOUT_EXIT_CODE if timed_out else os.waitstatus_to_exitcode(status)
     return ProcessRun(
         exit_code=exit_code,
