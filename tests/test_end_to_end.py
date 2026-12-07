@@ -1,6 +1,7 @@
 """Tests for the end-to-end tier, with a fake cache-fetch and a fake Nipoppy CLI."""
 
 import json
+import os
 import shutil
 import stat
 import sys
@@ -16,7 +17,6 @@ from nipoppy_pipeline_tools.catalog import CHECK_CATALOG, SAFETY_CHECK_IDS
 from nipoppy_pipeline_tools.cli import main
 from nipoppy_pipeline_tools.config import ChecksConfig, Setup, SlurmResources
 from nipoppy_pipeline_tools.findings import Tier, TierResult, TierStatus
-from nipoppy_pipeline_tools.nipoppy_cli import executable, init_study
 from nipoppy_pipeline_tools.tiers import end_to_end as e2e
 from nipoppy_pipeline_tools.tiers.base import CheckContext
 from nipoppy_pipeline_tools.tiers.end_to_end import checks as e2e_checks
@@ -478,15 +478,52 @@ def test_run_logged_notes_missing_nipoppy_logs(tmp_path):
     assert not (tmp_path / "nipoppy-default").exists()
 
 
-def test_nipoppy_writes_its_logs_where_they_are_copied_from(tmp_path):
-    """Fails if Nipoppy moves its log files away from nipoppy_log_dir."""
-    study = tmp_path / "study"
-    init_study(study)
-    log = tmp_path / "out" / "track.log"
-    args = [executable("nipoppy"), "track-curation", "--dataset", str(study)]
-    result = e2e_run.run_logged(args, log, 300, e2e_run.nipoppy_log_dir(study))
-    assert result.exit_code == 0, log.read_text()
-    assert list((tmp_path / "out" / "nipoppy-track").rglob("*.log"))
+def test_nipoppy_writes_its_logs_where_they_are_copied_from(tmp_path, monkeypatch):
+    """Fail if Nipoppy moves the logs of process away from nipoppy_log_dir.
+
+    Runs the real Nipoppy, as the tier does, simulated and real, on a bundle
+    without a container.
+    """
+    # Nipoppy checks that the container command exists even when it isn't used.
+    (tmp_path / "bin").mkdir()
+    executable_file(tmp_path / "bin" / "apptainer", "#!/bin/sh\nexit 1\n")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    repo = tmp_path / "repo"
+    bundle_dir = make_bundle(repo).path
+    config = json.loads((bundle_dir / "config.json").read_text())
+    config["CONTAINER_INFO"] = {}
+    (bundle_dir / "config.json").write_text(json.dumps(config))
+    descriptor = json.loads((bundle_dir / "descriptor.json").read_text())
+    descriptor["command-line"] = descriptor["command-line"].replace("tool", "true", 1)
+    (bundle_dir / "descriptor.json").write_text(json.dumps(descriptor))
+    bundle = Bundle.from_dir(bundle_dir)
+    dataset = tmp_path / "dataset"
+    anat = dataset / "sub-01" / "ses-01" / "anat"
+    anat.mkdir(parents=True)
+    (anat / "sub-01_ses-01_T1w.nii.gz").write_bytes(b"")
+    (tmp_path / "image.sif").write_bytes(b"")
+    setup = make_ctx(tmp_path, bundle).config.setup.for_pipeline("tool", "1.0.0").e2e
+    study = e2e_run.create_study(
+        bundle,
+        setup,
+        {"LICENSE_FILE": str(tmp_path / "license.txt")},
+        dataset,
+        tmp_path / "image.sif",
+        tmp_path / "study",
+    )
+    participant = e2e_run.participant_args(setup)
+    nipoppy_logs = e2e_run.nipoppy_log_dir(study.root)
+    logs = tmp_path / "logs"
+
+    def nipoppy(name, command, *extra):
+        args = e2e_run.nipoppy_args(command, study.root, bundle, "default", *extra)
+        log = logs / f"{name}.log"
+        result = e2e_run.run_logged(args, log, 300, nipoppy_logs)
+        assert result.exit_code == 0, log.read_text()
+        return sorted((logs / f"nipoppy-{name}").rglob("*.log"))
+
+    assert nipoppy("simulate-default", "process", "--simulate")
+    assert nipoppy("default", "process", *participant)
 
 
 def test_read_only_dataset_is_not_modified(tmp_path, repo, fake_root):

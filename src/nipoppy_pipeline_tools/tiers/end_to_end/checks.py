@@ -358,7 +358,7 @@ def _execute(
             ),
             execution.log_dir / f"tracker-{step}.log",
             timeout,
-            run.nipoppy_log_dir(study.root),
+            # No nipoppy_logs: the tracker writes no log file of its own.
         )
         if result.exit_code != 0:
             execution.tracker[step] = (
