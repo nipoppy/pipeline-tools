@@ -71,10 +71,10 @@ The trusted code on the runner is restricted twice. The runner group allows only
 
    ```console
    git clone --branch <tag> https://github.com/nipoppy/pipeline-tools.git /usr/local/src/pipeline-tools
-   /usr/local/src/pipeline-tools/infra/provision/setup-host.sh --volume /dev/vdb --freesurfer-license /path/to/license.txt
+   /usr/local/src/pipeline-tools/infra/provision/setup-host.sh --volume <device> --freesurfer-license /path/to/license.txt
    ```
 
-   It never reformats a volume that already has a filesystem. Without `--freesurfer-license`, install the license later (see below).
+   `<device>` is the attached volume: check it with `lsblk`, where it is the 250 GB disk with no mount point (often `/dev/vdb`). A device without a filesystem is formatted, so a wrong device loses its data. It never reformats a volume that already has a filesystem. Without `--freesurfer-license`, install the license later (see below).
 3. Edit `/etc/pipeline-tools/host.conf` and `registry-allowlist` if needed.
 4. Check the host: `sudo -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh`.
 
@@ -139,7 +139,7 @@ shred -u /path/to/new/license.txt
   git -C /usr/local/src/pipeline-tools checkout <tag>
   ```
 
-  Then re-run `setup-host.sh`. It reinstalls the scripts and hooks and restarts the runner services.
+  Then re-run `setup-host.sh` as root, without `--volume`: the volume is already mounted and in `/etc/fstab`. Check that first with `findmnt /srv/nipoppy-pipelines-e2e-runner`. It reinstalls the scripts and hooks and restarts the runner services.
 - **Rebuild the VM:** create a new instance from the same user data and attach the existing volume. The caches, license and runner registrations (`/srv/nipoppy-pipelines-e2e-runner/runners`) are on the volume. Re-run `install-runner.sh` with the same arguments: it only reinstalls the services. If the volume is lost, register again with new tokens and delete the old offline runners in the org settings.
 
 ## Heartbeat

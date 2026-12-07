@@ -128,7 +128,7 @@ The key is `/etc/pipeline-tools/ssh/id_ed25519-cc_robot`, owned by root, group `
 4. **On the VM**, as root:
    - add the robot node's host key to `/etc/pipeline-tools/ssh/known_hosts` (`ssh-keyscan <robot node>`, then compare the fingerprints with Alliance's published ones);
    - set `E2E_BACKEND=slurm`, `SLURM_HOST` and `SLURM_USER` in `host.conf`;
-   - re-run `setup-host.sh`;
+   - re-run `setup-host.sh`, without `--volume` (see "Updating and rebuilding" in `infra/README.md`);
    - check the connection with `sudo -u <runner user> /usr/local/lib/pipeline-tools/slurm-submit.sh --check`. The weekly heartbeat runs the same check.
 
 ## Isolation compared with the VM
