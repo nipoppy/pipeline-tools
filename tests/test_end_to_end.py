@@ -273,9 +273,32 @@ class TestPassingRun:
         run(tmp_path, repo)
         for call in calls(fake_root):
             assert call["bids_is_symlink"]
-            assert call["container"] == str(fake_root / "image.sif")
+            # The bundle's own value, as written.
+            assert call["container"] == (
+                "[[NIPOPPY_DPATH_CONTAINERS]]/[[PIPELINE_NAME]]_[[PIPELINE_VERSION]].sif"
+            )
         study = tmp_path / "work" / "end_to_end" / "tool-1.0.0"
         assert (study / "bids").resolve() == (fake_root / "dataset").resolve()
+        containers = study / "containers"
+        assert containers.is_dir() and not containers.is_symlink()
+        image = containers / "tool_1.0.0.sif"
+        assert image.is_symlink() and image.readlink() == fake_root / "image.sif"
+
+    def test_container_file_outside_the_study_is_replaced(
+        self, tmp_path, repo, fake_root, capsys
+    ):
+        bundle = make_bundle(repo)
+        config = json.loads((bundle.path / "config.json").read_text())
+        config["CONTAINER_INFO"]["FILE"] = "/elsewhere/tool.sif"
+        (bundle.path / "config.json").write_text(json.dumps(config))
+        result = run_tier(Tier.END_TO_END, bundle, make_ctx(tmp_path, bundle))
+        assert result.status == TierStatus.PASSED, result.findings
+        assert {c["container"] for c in calls(fake_root)} == {
+            str(fake_root / "image.sif")
+        }
+        assert "(/elsewhere/tool.sif) isn't in the study's containers folder" in (
+            capsys.readouterr().err
+        )
 
     def test_simulate_all_then_real_run_then_tracker(self, tmp_path, repo, fake_root):
         run(tmp_path, repo)

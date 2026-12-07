@@ -286,6 +286,8 @@ def _execute(
         execution.error = f"Couldn't create the study: {run.describe(error)}"
         return
     execution.steps = study.steps
+    if study.container_override is not None:
+        progress(f"{study.container_override}; using the cached image's path instead")
     names = setup.steps if setup.steps is not None else list(study.steps)
     unknown = [n for n in [*names, *setup.invocation_overrides] if n not in study.steps]
     if unknown:

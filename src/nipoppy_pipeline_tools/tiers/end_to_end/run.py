@@ -97,6 +97,9 @@ class Study:
     output_dir: Path
     fpath_processing_status: Path
     steps: dict[str, StepInfo]
+    # Why CONTAINER_INFO.FILE was replaced by the cached image's path, or None
+    # if the image is linked where the pipeline expects it.
+    container_override: str | None = None
 
 
 @dataclass
@@ -325,9 +328,11 @@ def create_study(
     """Create a study at ``study_root`` with ``bundle`` installed.
 
     An existing ``study_root`` is replaced. ``bids`` is a symlink to
-    ``dataset_root`` and the installed ``config.json`` gets ``sif`` as its
-    container file. Raises NipoppyCLIError if Nipoppy can't create the study or
-    install the bundle.
+    ``dataset_root``. ``sif`` is linked where the bundle's
+    ``CONTAINER_INFO.FILE`` points, if that is under the study's ``containers``
+    directory; otherwise the installed ``config.json`` gets ``sif`` as its
+    container file, and ``Study.container_override`` says why. Raises
+    NipoppyCLIError if Nipoppy can't create the study or install the bundle.
     """
     if study_root.is_symlink() or study_root.is_file():
         study_root.unlink()
@@ -341,7 +346,9 @@ def create_study(
         bundle_dir = layout.get_dpath_pipeline_bundle(
             PipelineTypeEnum.PROCESSING, bundle.pipeline_name, bundle.pipeline_version
         )
-        _set_container_file(bundle_dir / CONFIG_FILENAME, sif)
+        override = _link_container(study_root, bundle, layout.dpath_containers, sif)
+        if override is not None:
+            _set_container_file(bundle_dir / CONFIG_FILENAME, sif)
         return Study(
             root=study_root,
             bundle_dir=bundle_dir,
@@ -350,7 +357,35 @@ def create_study(
             ),
             fpath_processing_status=layout.fpath_processing_status,
             steps=read_steps(study_root, bundle, bundle_dir, setup),
+            container_override=override,
         )
+
+
+def _link_container(
+    study_root: Path, bundle: Bundle, containers: Path, sif: Path
+) -> str | None:
+    """Link ``sif`` where ``bundle``'s ``CONTAINER_INFO.FILE`` points.
+
+    Returns None once linked, or the reason it can't be: the file isn't set, or
+    isn't under ``containers``, which must be a directory of the study.
+    """
+    file = _runner(study_root, bundle).pipeline_config.CONTAINER_INFO.FILE
+    if file is None:
+        return "CONTAINER_INFO.FILE isn't set"
+    link = Path(file)
+    if (
+        containers.is_symlink()
+        or not containers.is_dir()
+        or not link.is_absolute()
+        or ".." in link.parts
+        or not link.is_relative_to(containers)
+        or link == containers
+    ):
+        return f"CONTAINER_INFO.FILE ({file}) isn't in the study's containers folder"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.unlink(missing_ok=True)
+    link.symlink_to(sif)
+    return None
 
 
 def _set_container_file(fpath_config: Path, sif: Path) -> None:
