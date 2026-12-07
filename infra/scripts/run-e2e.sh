@@ -94,6 +94,9 @@ run_env=(
     "APPTAINER_NO_HOME=1"
     "APPTAINER_NET=1"
     "APPTAINER_NETWORK=none"
+    # Set inside the container. TemplateFlow otherwise adds its own version's file
+    # list to TEMPLATEFLOW_HOME on import, and fails on the read-only cache.
+    "APPTAINERENV_TEMPLATEFLOW_AUTOUPDATE=0"
     "PIPELINE_TOOLS_CACHE_FETCH=sudo -n -u $CACHE_USER $PC_LIB/cache-fetch.sh"
 )
 
