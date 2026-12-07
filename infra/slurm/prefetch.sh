@@ -54,11 +54,12 @@ read_inputs() {
 read_inputs '
 import json, sys
 data = json.load(open(sys.argv[1]))
-slurm = data["slurm"]
-mem, cpus, minutes = int(slurm["mem_mb"]), int(slurm["cpus"]), int(slurm["time_minutes"])
+# A skipped pipeline has no entry: 0 0 0, which submit raises to its floors.
+mem = cpus = minutes = 0
 for entry in data["pipelines"].values():
-    source = entry.get("slurm_source", {})
-    mem_from, cpus_from, time_from = (source.get(k) for k in ("mem", "cpus", "time"))
+    slurm, source = entry["slurm"], entry["slurm_source"]
+    mem, cpus, minutes = (int(slurm[k]) for k in ("mem_mb", "cpus", "time_minutes"))
+    mem_from, cpus_from, time_from = (source[k] for k in ("mem", "cpus", "time"))
     print(
         f"requested: {mem} MB from {mem_from}, {cpus} CPUs from {cpus_from}, "
         f"{minutes} minutes from {time_from}",

@@ -730,10 +730,10 @@ class TestJobResources:
 
 
 class TestInputsFile:
-    def test_entries_and_totals(self, tmp_path, repo, monkeypatch):
+    def test_entry(self, tmp_path, repo, monkeypatch):
         bundle = make_bundle(repo)
         ctx = make_ctx(tmp_path, bundle, slurm={"mem": "32G", "time": "2:00:00"})
-        data = e2e_inputs.inputs_file([bundle], ctx)
+        data = e2e_inputs.inputs_file(bundle, ctx)
         entry = data["pipelines"]["pipelines/processing/tool-1.0.0"]
         assert entry["image_digest"] == DIGEST
         assert entry["image"] == ["image", f"docker://{DIGEST}"]
@@ -745,17 +745,15 @@ class TestInputsFile:
             "cpus": "setup.yml",
             "time": "hpc.json",
         }
-        assert data["slurm"] == entry["slurm"]
         assert data["skipped"] == {}
 
     def test_skipped(self, tmp_path, repo):
         bundle = make_bundle(repo)
-        data = e2e_inputs.inputs_file([bundle], make_ctx(tmp_path, bundle, e2e=False))
+        data = e2e_inputs.inputs_file(bundle, make_ctx(tmp_path, bundle, e2e=False))
         assert data["pipelines"] == {}
         assert (
             "No end-to-end setup" in data["skipped"]["pipelines/processing/tool-1.0.0"]
         )
-        assert data["slurm"] == {"mem_mb": 0, "cpus": 0, "time_minutes": 0}
 
     def test_cli(self, tmp_path, repo, monkeypatch):
         make_bundle(repo)

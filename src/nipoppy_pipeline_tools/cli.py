@@ -1198,7 +1198,7 @@ def request_inclusion_command(
 
 
 @main.command("e2e-inputs")
-@click.argument("bundles", nargs=-1, required=True, metavar="PIPELINES...")
+@click.argument("pipeline", metavar="PIPELINE")
 @click.option(
     "--repo-root",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
@@ -1219,18 +1219,18 @@ def request_inclusion_command(
     help="Write the JSON to this path.",
 )
 def e2e_inputs_command(
-    bundles: tuple[str, ...],
+    pipeline: str,
     repo_root: Path,
     config_dir: Path | None,
     output_path: Path | None,
 ) -> None:
-    """Write, as JSON, what the end-to-end tier needs for PIPELINES.
+    """Write, as JSON, what the end-to-end tier needs for PIPELINE.
 
-    For each pipeline: the image digest, the cache-fetch arguments of the image
-    and the dataset, and the Slurm resources. Image tags are resolved to digests
-    here, so this needs network access. Give the file to the end-to-end run in
-    $PIPELINE_TOOLS_E2E_INPUTS to make it use the same digests. Pipelines the tier
-    would skip are listed under "skipped" with the reason.
+    That is the image digest, the cache-fetch arguments of the image and the
+    dataset, and the Slurm resources. Image tags are resolved to digests here, so
+    this needs network access. Give the file to the end-to-end run in
+    $PIPELINE_TOOLS_E2E_INPUTS to make it use the same digest. If the tier would
+    skip the pipeline, the file gives the reason under "skipped" instead.
 
     \b
     Exit codes:
@@ -1244,15 +1244,14 @@ def e2e_inputs_command(
     try:
         config = load_config(config_dir or repo_root / CONFIG_DIRNAME)
         all_bundles = discover_bundles(repo_root, config.setup.pipeline_globs)
-        if any(b.startswith("zenodo:") for b in bundles):
+        if pipeline.startswith("zenodo:"):
             raise SetupError("zenodo:<id> pipelines aren't supported yet.")
-        selected = [Bundle.from_dir(b) for b in bundles]
-        for bundle in selected:
-            relative_path(bundle.path, repo_root)
+        bundle = Bundle.from_dir(pipeline)
+        relative_path(bundle.path, repo_root)
     except (ValueError, FileNotFoundError) as error:
         raise SetupError(str(error)) from None
     ctx = CheckContext(repo_root=repo_root, config=config, bundles=all_bundles)
-    text = json.dumps(e2e_inputs.inputs_file(selected, ctx), indent=2) + "\n"
+    text = json.dumps(e2e_inputs.inputs_file(bundle, ctx), indent=2) + "\n"
     if output_path:
         output_path.write_text(text)
     else:

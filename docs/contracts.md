@@ -110,11 +110,11 @@ nipoppy-pipeline-tools publish <pipeline> --zenodo-token-file <token file> \
   [--end-to-end-report <report.json>]
 nipoppy-pipeline-tools publish --changed-since <ref> --zenodo-token-file <token file> \
   [--community] [--yes] [--summary <path>]
-nipoppy-pipeline-tools e2e-inputs PIPELINE ... [--repo-root .] \
+nipoppy-pipeline-tools e2e-inputs PIPELINE [--repo-root .] \
   [--config-dir .nipoppy-pipeline-tools] [--output inputs.json]
 ```
 
-`e2e-inputs` writes, as JSON, what the end-to-end tier needs for each pipeline, so that a Slurm cluster can fetch it before the offline job runs. It resolves image tags to digests, so it needs network access. The file has `schema_version` (1), `pipelines` (keyed by pipeline path relative to the repo root: `image_digest`, `image` and `dataset` as cache-fetch arguments, `slurm` with `mem_mb`, `cpus` and `time_minutes`, and `slurm_source` with, for `mem`, `cpus` and `time`, where the value came from: `hpc.json`, `setup.yml` or both), `skipped` (pipeline path to the reason the tier would skip it) and `slurm` for one job that runs every pipeline in turn (the largest `mem_mb` and `cpus`, the sum of `time_minutes`). It exits 0, or 2 on invalid input. The tier and this command share one function, so the two list the same items.
+`e2e-inputs` writes, as JSON, what the end-to-end tier needs for one pipeline, so that a Slurm cluster can fetch it before the offline job runs. It resolves image tags to digests, so it needs network access. The file has `schema_version` (1), `pipelines` (keyed by pipeline path relative to the repo root: `image_digest`, `image` and `dataset` as cache-fetch arguments, `slurm` with `mem_mb`, `cpus` and `time_minutes`, and `slurm_source` with, for `mem`, `cpus` and `time`, where the value came from: `hpc.json`, `setup.yml` or both)) and `skipped` (pipeline path to the reason the tier would skip it). The pipeline is in one of the two. It exits 0, or 2 on invalid input. The tier and this command share one function, so the two give the same items.
 
 `check` also takes `--markdown <path>` (the Markdown summary above) and `--changed-since <ref>`. It always ends by printing the number of pipelines checked and failed, then each failure and each non-exempted warning as `<pipeline>/<file>: <check id>: <message>`. `--github-annotations` also prints each of them as a GitHub Actions `::error` or `::warning` command for the finding's file (the pipeline's `config.json` when the finding has none); the composite action passes it.
 

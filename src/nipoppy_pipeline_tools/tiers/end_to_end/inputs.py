@@ -171,30 +171,21 @@ def _source(from_hpc: list[bool]) -> str:
     return "hpc.json, setup.yml" if any(from_hpc) else "setup.yml"
 
 
-def inputs_file(bundles: list[Bundle], ctx: CheckContext) -> dict[str, Any]:
-    """Return the contents of the inputs file for ``bundles``.
+def inputs_file(bundle: Bundle, ctx: CheckContext) -> dict[str, Any]:
+    """Return the contents of the inputs file for ``bundle``.
 
-    Bundles are keyed by their path relative to the repo root. ``skipped`` gives
-    the reason for each bundle that can't run. The top-level ``slurm`` holds the
-    resources of one job that runs every bundle in turn: the largest memory and
-    CPU count, and the sum of the time limits.
+    The bundle is keyed by its path relative to the repo root, under
+    ``pipelines``, or under ``skipped`` with the reason if it can't run.
     """
+    key = relative_path(bundle.path, ctx.repo_root)
     pipelines: dict[str, Any] = {}
     skipped: dict[str, str] = {}
-    for bundle in bundles:
-        key = relative_path(bundle.path, ctx.repo_root)
-        try:
-            pipelines[key] = bundle_inputs(bundle, ctx).to_json()
-        except SkipTier as skip:
-            skipped[key] = skip.reason
-    resources = [entry["slurm"] for entry in pipelines.values()]
+    try:
+        pipelines[key] = bundle_inputs(bundle, ctx).to_json()
+    except SkipTier as skip:
+        skipped[key] = skip.reason
     return {
         "schema_version": INPUTS_SCHEMA_VERSION,
         "pipelines": pipelines,
         "skipped": skipped,
-        "slurm": {
-            "mem_mb": max((r["mem_mb"] for r in resources), default=0),
-            "cpus": max((r["cpus"] for r in resources), default=0),
-            "time_minutes": sum(r["time_minutes"] for r in resources),
-        },
     }
