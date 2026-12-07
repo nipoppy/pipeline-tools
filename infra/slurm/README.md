@@ -1,6 +1,6 @@
 # End-to-end jobs on a Slurm cluster
 
-With `E2E_BACKEND=slurm` in `/etc/pipeline-tools/host.conf`, the end-to-end runner VM doesn't run pipelines itself. It sends each job to an Alliance cluster (Rorqual), where the job runs as a Slurm job on a compute node. The VM stays the GitHub runner: the workflow, the runner, the hooks and the host lock are unchanged.
+With `E2E_BACKEND=slurm` in `/etc/pipeline-tools/host.conf`, the end-to-end runner VM doesn't run pipelines itself. It sends each job to an Alliance cluster, where the job runs as a Slurm job on a compute node. The VM stays the GitHub runner: the workflow, the runner, the hooks and the host lock are unchanged.
 
 ```text
 GitHub ─► runner on the VM ─ssh (restricted key)─► robot node: wrapper.sh ─sbatch─► compute node (offline)
@@ -103,11 +103,13 @@ The key is `/etc/pipeline-tools/ssh/id_ed25519-cc_robot`, owned by root, group `
 
    ```console
    git clone --branch <tag> https://github.com/nipoppy/pipeline-tools.git
-   pipeline-tools/infra/slurm/install.sh --dest ~/pipeline-tools-e2e \
+   pipeline-tools/infra/slurm/install.sh --dest <install dir> \
      --freesurfer-license /path/to/license.txt --templateflow
    ```
 
-   Check `~/pipeline-tools-e2e/cluster.conf` (account, paths, modules, limits) and `registry-allowlist`. Re-run `install.sh` to update. It keeps both files.
+   `<install dir>` must be an absolute path on a file system that both the robot node and the compute nodes see, e.g. under `/home` or `/project`. Don't use `/scratch`, whose files are purged. The SSH key's `command=` names this path, so moving it means registering the key again.
+
+   Check `<install dir>/cluster.conf` (account, paths, modules, limits) and `registry-allowlist`. Re-run `install.sh` to update. It keeps both files.
 2. **On the VM**, as root:
 
    ```console
@@ -116,11 +118,11 @@ The key is `/etc/pipeline-tools/ssh/id_ed25519-cc_robot`, owned by root, group `
    chmod 0640 /etc/pipeline-tools/ssh/id_ed25519-cc_robot
    ```
 
-   Find the address the cluster sees: `ssh <user>@rorqual.alliancecan.ca 'echo $SSH_CONNECTION'` (first field).
+   Find the address the cluster sees: `ssh <user>@<cluster login node> 'echo $SSH_CONNECTION'` (first field).
 3. **In the CCDB**, add the public key with:
 
    ```text
-   restrict,from="<that address>",command="/home/<user>/pipeline-tools-e2e/wrapper.sh" ssh-ed25519 AAAA... e2e-runner
+   restrict,from="<that address>",command="<install dir>/wrapper.sh" ssh-ed25519 AAAA... e2e-runner
    ```
 
 4. **On the VM**, as root:
