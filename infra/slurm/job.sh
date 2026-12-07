@@ -17,7 +17,8 @@ valid_minutes "$slurm_minutes" || die "invalid time limit: $slurm_minutes"
 job=$JOBS_ROOT/$job_id
 [[ -f $job/.staged && -f $job/inputs.json ]] || die "job $job_id isn't prefetched"
 spec=$(<"$job/spec")
-mapfile -t pipelines <"$job/pipelines"
+pipeline=$(<"$job/pipeline")
+valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 
 rc=2
 # shellcheck disable=SC2329  # called by the EXIT trap
@@ -61,12 +62,12 @@ config_args=()
 [[ -d $job/input/config ]] && config_args=(--config-dir "$job/input/config")
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-log "running the end-to-end tier on: ${pipelines[*]}"
+log "running the end-to-end tier on $pipeline"
 set +e
 (
     cd "$job/input/repo"
     exec timeout --kill-after=120 "$((run_minutes * 60))" \
-        env -i "${run_env[@]}" nipoppy-pipeline-tools check "${pipelines[@]}" \
+        env -i "${run_env[@]}" nipoppy-pipeline-tools check "$pipeline" \
         --tiers end-to-end --repo-root . "${config_args[@]}" \
         --work-dir "$job/work" --report "$job/out/report.json"
 )
@@ -83,7 +84,7 @@ set -e
 cp -- "$job/inputs.json" "$job/out/" 2>/dev/null || true
 {
     echo "pipeline_tools=$spec"
-    echo "pipelines=${pipelines[*]}"
+    echo "pipeline=$pipeline"
     echo "started=$started"
     echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "exit_code=$rc"

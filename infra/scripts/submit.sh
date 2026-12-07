@@ -8,7 +8,7 @@
 # E2E_BACKEND=slurm, slurm-submit.sh runs it on the cluster instead.
 #
 # Usage: submit.sh --input DIR --output DIR --pipeline-tools SPEC
-#                  --timeout-minutes N -- PIPELINE...
+#                  --timeout-minutes N -- PIPELINE
 # INPUT holds repo/ (the checkout) and optionally config/ (policy.yml, setup.yml).
 # Exit code: run-e2e.sh's, i.e. the CLI's (0 all checks passed, 1 a check failed,
 # 2 the checks couldn't run), or 124 if it timed out.
@@ -27,14 +27,14 @@ while [[ $# -gt 0 ]]; do
         *) die "unknown argument: $1" ;;
     esac
 done
-pipelines=("$@")
+[[ $# -eq 1 ]] || die "give exactly one pipeline"
+pipeline=$1
 
 [[ -d $input/repo ]] || die "--input must contain repo/"
 [[ -d $output ]] || die "--output must be an existing directory"
 valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
-[[ ${#pipelines[@]} -gt 0 ]] || die "no pipelines given"
-for b in "${pipelines[@]}"; do valid_pipeline "$b" || die "invalid pipeline: $b"; done
+valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 
 input=$(realpath -- "$input") output=$(realpath -- "$output")
 cd /  # the job user can't enter the runner's directories
@@ -51,7 +51,7 @@ case $E2E_BACKEND in
     slurm)
         # The lock stays held: fd 9 is inherited.
         exec "$PC_LIB/slurm-submit.sh" --input "$input" --output "$output" \
-            --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "${pipelines[@]}"
+            --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "$pipeline"
         ;;
     *) die "invalid E2E_BACKEND in host.conf: $E2E_BACKEND" ;;
 esac
@@ -60,7 +60,7 @@ esac
 set +e
 tar -C "$input" -cf - . |
     sudo -n -u "$JOB_USER" "$PC_LIB/run-e2e.sh" \
-        --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "${pipelines[@]}" |
+        --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "$pipeline" |
     tar -C "$output" -xf - --no-same-owner --no-same-permissions
 status=("${PIPESTATUS[@]}")
 set -e

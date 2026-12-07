@@ -6,7 +6,7 @@
 # stdout: tar with report.json, logs/ and run-info.txt
 # stderr: progress and the CLI's own output
 #
-# Usage: run-e2e.sh --pipeline-tools SPEC --timeout-minutes N -- PIPELINE...
+# Usage: run-e2e.sh --pipeline-tools SPEC --timeout-minutes N -- PIPELINE
 set -euo pipefail
 # shellcheck source=common.sh
 source "${BASH_SOURCE[0]%/*}/common.sh"
@@ -22,11 +22,11 @@ while [[ $# -gt 0 ]]; do
         *) die "unknown argument: $1" ;;
     esac
 done
-pipelines=("$@")
+[[ $# -eq 1 ]] || die "give exactly one pipeline"
+pipeline=$1
 valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
-[[ ${#pipelines[@]} -gt 0 ]] || die "no pipelines given"
-for b in "${pipelines[@]}"; do valid_pipeline "$b" || die "invalid pipeline: $b"; done
+valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 
 # Every job-user process must be started under the lock; otherwise killing
 # leftovers below could hit another job.
@@ -83,12 +83,12 @@ run_env=(
 )
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-log "running the end-to-end tier on: ${pipelines[*]}"
+log "running the end-to-end tier on: $pipeline"
 set +e
 (
     cd "$job/input/repo"
     exec timeout --kill-after=300 "$((10#$minutes * 60))" \
-        env -i "${run_env[@]}" nipoppy-pipeline-tools check "${pipelines[@]}" \
+        env -i "${run_env[@]}" nipoppy-pipeline-tools check "$pipeline" \
         --tiers end-to-end --repo-root . "${config_args[@]}" \
         --work-dir "$job/work" --report "$job/out/report.json"
 ) >&2
@@ -105,7 +105,7 @@ set -e
 )
 {
     echo "pipeline_tools=$spec"
-    echo "pipelines=${pipelines[*]}"
+    echo "pipeline=$pipeline"
     echo "started=$started"
     echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "exit_code=$rc"

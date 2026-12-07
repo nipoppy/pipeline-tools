@@ -17,9 +17,9 @@ job=${1:?usage: prefetch.sh JOB_DIR}
 [[ ${job##*/} =~ $JOB_ID_PATTERN && $job == "$JOBS_ROOT"/* && -f $job/.staged ]] ||
     die "not a staged job: $job"
 spec=$(<"$job/spec")
-mapfile -t pipelines <"$job/pipelines"
+pipeline=$(<"$job/pipeline")
 valid_pipeline_tools_spec "$spec" || die "invalid pipeline-tools spec: $spec"
-for b in "${pipelines[@]}"; do valid_pipeline "$b" || die "invalid pipeline: $b"; done
+valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 
 mkdir -p "$job"/{home,tmp,cache/uv}
 base_env=(
@@ -38,11 +38,11 @@ rm -rf -- "$job/cache/uv"
 
 config_args=()
 [[ -d $job/input/config ]] && config_args=(--config-dir "$job/input/config")
-log "listing the inputs of: ${pipelines[*]}"
+log "listing the inputs of $pipeline"
 (
     cd "$job/input/repo"
     exec env -i "${base_env[@]}" "PATH=$job/venv/bin:$TOOLS_PATH" \
-        nipoppy-pipeline-tools e2e-inputs "${pipelines[@]}" --repo-root . \
+        nipoppy-pipeline-tools e2e-inputs "$pipeline" --repo-root . \
         "${config_args[@]}" --output "$job/inputs.json"
 ) >&2
 

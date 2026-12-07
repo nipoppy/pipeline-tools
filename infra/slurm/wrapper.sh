@@ -3,7 +3,7 @@
 # action in $SSH_ORIGINAL_COMMAND if it is one of these, and refuses anything
 # else:
 #
-#   stage --pipeline-tools SPEC --timeout-minutes N -- PIPELINE...
+#   stage --pipeline-tools SPEC --timeout-minutes N -- PIPELINE
 #       stdin: tar with repo/ and optionally config/. Prints the new JOB id.
 #   prefetch JOB   install pipeline-tools and fetch the job's inputs into the cache
 #   submit JOB     submit the Slurm job; prints its Slurm job id
@@ -48,7 +48,7 @@ slurm_id() { cat -- "$job/slurm-job-id" 2>/dev/null || true; }
 
 do_stage() {
     local spec="" minutes="" i=1
-    local -a pipelines=()
+    local -a pipelines=()  # exactly one
     while ((i < ${#words[@]})); do
         case ${words[i]} in
             --pipeline-tools) spec=${words[i + 1]:-}; i=$((i + 2)) ;;
@@ -59,8 +59,8 @@ do_stage() {
     done
     valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
     valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
-    [[ ${#pipelines[@]} -gt 0 ]] || die "no pipelines given"
-    for b in "${pipelines[@]}"; do valid_pipeline "$b" || die "invalid pipeline: $b"; done
+    [[ ${#pipelines[@]} -eq 1 ]] || die "give exactly one pipeline"
+    valid_pipeline "${pipelines[0]}" || die "invalid pipeline: ${pipelines[0]}"
 
     mkdir -p -- "$JOBS_ROOT"
     find "$JOBS_ROOT" -mindepth 1 -maxdepth 1 -name 'job.*' -mtime +"$JOB_MAX_AGE_DAYS" \
@@ -76,7 +76,7 @@ do_stage() {
     [[ -d $job/input/repo ]] || die "input has no repo/"
     printf '%s\n' "$spec" >"$job/spec"
     printf '%s\n' "$minutes" >"$job/minutes"
-    printf '%s\n' "${pipelines[@]}" >"$job/pipelines"
+    printf '%s\n' "${pipelines[0]}" >"$job/pipeline"
     : >"$job/.staged"
     trap audit EXIT
     printf '%s\n' "${job##*/}"
@@ -101,7 +101,7 @@ do_submit() {
     minutes=$(<"$job/minutes")
     [[ $mem =~ ^[0-9]+$ && $cpus =~ ^[0-9]+$ && $time =~ ^[0-9]+$ ]] || die "invalid resources"
     valid_minutes "$minutes" || die "invalid timeout"
-    # Floors for a job whose pipelines are all skipped.
+    # Floors for a job whose pipeline is skipped.
     mem=$(min "$((10#$mem > 1024 ? 10#$mem : 1024))" "$MAX_MEM_MB")
     cpus=$(min "$((10#$cpus > 1 ? 10#$cpus : 1))" "$MAX_CPUS")
     time=$(min "$((10#$time > 15 ? 10#$time : 15))" "$MAX_TIME_MINUTES")

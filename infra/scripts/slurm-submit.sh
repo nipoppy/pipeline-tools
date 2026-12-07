@@ -5,7 +5,7 @@
 # holds the end-to-end lock when E2E_BACKEND=slurm.
 #
 # Usage: slurm-submit.sh --input DIR --output DIR --pipeline-tools SPEC
-#                        --timeout-minutes N -- PIPELINE...
+#                        --timeout-minutes N -- PIPELINE
 #        slurm-submit.sh --check
 # INPUT holds repo/ and optionally config/. The job's outputs are unpacked into
 # OUTPUT. The Slurm job's output is shown on stderr while it runs. The timeout
@@ -56,13 +56,13 @@ while [[ $# -gt 0 ]]; do
         *) die "unknown argument: $1" ;;
     esac
 done
-pipelines=("$@")
+[[ $# -eq 1 ]] || die "give exactly one pipeline"
+pipeline=$1
 [[ -d $input/repo ]] || die "--input must contain repo/"
 [[ -d $output ]] || die "--output must be an existing directory"
 valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
-[[ ${#pipelines[@]} -gt 0 ]] || die "no pipelines given"
-for b in "${pipelines[@]}"; do valid_pipeline "$b" || die "invalid pipeline: $b"; done
+valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 require_cluster_settings
 
 deadline=$(($(date +%s) + 10#$minutes * 60))
@@ -127,7 +127,7 @@ failed() {
 
 rc=0
 job=$(tar -C "$input" -cf - . |
-    before_deadline stage --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "${pipelines[@]}") ||
+    before_deadline stage --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "$pipeline") ||
     rc=$?
 [[ $rc -eq 0 ]] || { job=""; failed "$rc" "stage failed"; }
 [[ $job =~ ^job\.[A-Za-z0-9]{10}$ ]] || { job=""; die "unexpected answer to stage"; }

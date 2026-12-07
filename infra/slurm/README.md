@@ -25,7 +25,7 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 
 | Action | stdin | stdout | Does |
 | --- | --- | --- | --- |
-| `stage --pipeline-tools SPEC --timeout-minutes N -- PIPELINE...` | tar with `repo/` and optionally `config/` | the job id | Validates the arguments as `submit.sh` does and unpacks the tar (at most `MAX_INPUT_MB`) into a new job directory. Deletes job directories older than `JOB_MAX_AGE_DAYS` |
+| `stage --pipeline-tools SPEC --timeout-minutes N -- PIPELINE` | tar with `repo/` and optionally `config/` | the job id | Validates the arguments as `submit.sh` does and unpacks the tar (at most `MAX_INPUT_MB`) into a new job directory. Deletes job directories older than `JOB_MAX_AGE_DAYS` |
 | `prefetch JOB` | | | Runs `prefetch.sh` (progress on stderr) |
 | `submit JOB` | | the Slurm job id | Submits `job.sh` with the resources from `setup.yml`, capped |
 | `status JOB` | | one line | `staged`, `prefetched`, `active <Slurm state>`, `done <exit code>` or `ended <Slurm state>` (the job ended without writing an exit code, e.g. `TIMEOUT`) |
@@ -42,7 +42,7 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 
 | Path | Written by | What |
 | --- | --- | --- |
-| `.staged`, `spec`, `minutes`, `pipelines` | stage | Validated arguments |
+| `.staged`, `spec`, `minutes`, `pipeline` | stage | Validated arguments |
 | `input/repo`, `input/config` | stage | The checkout and the config directory |
 | `venv/` | prefetch | The pinned pipeline-tools |
 | `inputs.json` | prefetch | `nipoppy-pipeline-tools e2e-inputs` output: digests, cache-fetch arguments, resources (see `docs/contracts.md`) |
