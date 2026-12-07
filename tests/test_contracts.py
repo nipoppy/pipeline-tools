@@ -12,6 +12,7 @@ from nipoppy_pipeline_tools.bundle import (
     Bundle,
     bundle_files,
     discover_bundles,
+    relative_path,
     resolve_reference,
 )
 from nipoppy_pipeline_tools.catalog import (
@@ -573,7 +574,8 @@ class TestCli:
         assert result.exit_code == 0, result.output
         loaded = Report.read_json(report)
         assert loaded.git_dirty is None or isinstance(loaded.git_dirty, bool)
-        assert (work / "000").is_dir()
+        name = relative_path(bundle.path, tmp_path).replace("/", "_")
+        assert (work / name).is_dir()
 
     def test_cli_reports_tiers_run_as_preconditions(self, bundle, tmp_path, registry):
         register_safety_checks()

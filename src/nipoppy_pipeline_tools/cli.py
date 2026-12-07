@@ -359,6 +359,17 @@ def check(
     raise SystemExit(EXIT_BLOCKING if report.blocking else EXIT_OK)
 
 
+def _work_dir_name(bundle: Bundle, path: str) -> str:
+    """Return the name of ``bundle``'s work directory: its repo path, flattened.
+
+    Paths are unique within a repo, so the names are too.
+    """
+    name = path.replace("/", "_")
+    if name in ("", "."):
+        return f"{bundle.pipeline_name}-{bundle.pipeline_version}"
+    return name
+
+
 def _run(
     config: ChecksConfig,
     config_dir: Path,
@@ -400,7 +411,7 @@ def _run(
         setup_sha256=_sha256(config.setup_path),
         warnings=warnings,
     )
-    for index, bundle in enumerate(selected):
+    for bundle in selected:
         settings = config.setup.for_pipeline(
             bundle.pipeline_name, bundle.pipeline_version
         )
@@ -414,7 +425,7 @@ def _run(
             )
         except (NotImplementedError, FileNotFoundError) as error:
             raise SetupError(f"Reference for {bundle.path}: {error}") from None
-        bundle_work_dir = work_dir / f"{index:03d}"
+        bundle_work_dir = work_dir / _work_dir_name(bundle, bundle_paths[bundle.path])
         bundle_work_dir.mkdir(parents=True, exist_ok=True)
         ctx = CheckContext(
             repo_root=repo_root,
