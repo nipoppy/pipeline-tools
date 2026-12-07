@@ -15,9 +15,10 @@ require_user() {
 
 # Install nipoppy-pipeline-tools SPEC into a new venv VENV, running git and uv
 # as "env -i ENV...". SPEC is a PyPI release, or a commit of
-# PIPELINE_TOOLS_GIT_URL that is cloned into SRC.
+# PIPELINE_TOOLS_GIT_URL that is cloned into SRC. Prints what was installed:
+# the release, or the full SHA of the commit, also when SPEC is a tag object's.
 install_pipeline_tools() {
-    local spec=$1 venv=$2 src=$3 install_spec
+    local spec=$1 venv=$2 src=$3 install_spec installed
     shift 3
     local -a env_args=("$@")
     if [[ $spec =~ ^[0-9a-f]{40}$ ]]; then
@@ -30,11 +31,14 @@ install_pipeline_tools() {
         fi
         env -i "${env_args[@]}" git -C "$src" -c advice.detachedHead=false checkout --quiet "$spec" >&2
         install_spec=$src
+        installed=$(git -C "$src" rev-parse HEAD)
     else
         install_spec="$PIPELINE_TOOLS_PACKAGE==$spec"
+        installed=$spec
     fi
     env -i "${env_args[@]}" uv venv --quiet "$venv" >&2
     env -i "${env_args[@]}" uv pip install --quiet --python "$venv/bin/python" "$install_spec" >&2
+    printf '%s\n' "$installed"
 }
 
 # prune_entries MAX_GB ENTRY...: delete the least recently used entries (by

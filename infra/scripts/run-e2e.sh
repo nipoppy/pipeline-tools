@@ -62,7 +62,7 @@ base_env=(
 )
 
 # --- Install the pinned pipeline-tools into a fresh venv ----------------------
-install_pipeline_tools "$spec" "$job/venv" "$job/pipeline-tools-src" "${base_env[@]}"
+installed=$(install_pipeline_tools "$spec" "$job/venv" "$job/pipeline-tools-src" "${base_env[@]}")
 
 # --- Run the tier --------------------------------------------------------------
 config_args=()
@@ -107,7 +107,7 @@ set -e
         -exec cp --parents -t "$job/out" -- {} + 2>/dev/null || true
 )
 {
-    echo "pipeline_tools=$spec"
+    echo "pipeline_tools=$installed"
     echo "pipeline=$pipeline"
     echo "started=$started"
     echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"

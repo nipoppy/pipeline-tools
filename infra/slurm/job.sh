@@ -17,7 +17,7 @@ job_id=${2:-} slurm_minutes=${3:-}
 valid_minutes "$slurm_minutes" || die "invalid time limit: $slurm_minutes"
 job=$JOBS_ROOT/$job_id
 [[ -f $job/.staged && -f $job/inputs.json ]] || die "job $job_id isn't prefetched"
-spec=$(<"$job/spec")
+installed=$(<"$job/pipeline-tools-installed")
 pipeline=$(<"$job/pipeline")
 valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 
@@ -85,7 +85,7 @@ set -e
 )
 cp -- "$job/inputs.json" "$job/out/" 2>/dev/null || true
 {
-    echo "pipeline_tools=$spec"
+    echo "pipeline_tools=$installed"
     echo "pipeline=$pipeline"
     echo "started=$started"
     echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"

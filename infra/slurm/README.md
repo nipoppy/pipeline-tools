@@ -46,6 +46,7 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 | `input/repo`, `input/config` | stage | The checkout and the config directory |
 | `venv/` | prefetch | The pinned pipeline-tools |
 | `inputs.json` | prefetch | `nipoppy-pipeline-tools e2e-inputs` output: digests, cache-fetch arguments, resources (see `docs/contracts.md`) |
+| `pipeline-tools-installed` | prefetch | the installed pipeline-tools: the release, or the full SHA of the commit |
 | `resources` | prefetch | `MEM_MB CPUS TIME_MINUTES` from `inputs.json` |
 | `prefetched` | wrapper | Prefetch succeeded |
 | `slurm-job-id` | submit | |

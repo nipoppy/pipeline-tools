@@ -33,7 +33,9 @@ base_env=(
 )
 
 log "installing nipoppy-pipeline-tools $spec"
-install_pipeline_tools "$spec" "$job/venv" "$job/pipeline-tools-src" "${base_env[@]}"
+install_pipeline_tools "$spec" "$job/venv" "$job/pipeline-tools-src" "${base_env[@]}" \
+    >"$job/pipeline-tools-installed"
+log "installed nipoppy-pipeline-tools $(<"$job/pipeline-tools-installed")"
 rm -rf -- "$job/cache/uv"
 
 config_args=()
