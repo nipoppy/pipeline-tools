@@ -34,8 +34,9 @@ CONTAINERS_MAX_GB=100
 DATA_MAX_GB=40
 # Largest input tar that stage accepts, in MB.
 MAX_INPUT_MB=200
-# Job directories older than this are deleted by the next stage.
-JOB_MAX_AGE_DAYS=7
+# Job directories, with the full study, are kept for inspection after their
+# results are sent. The next stage deletes those older than this.
+JOB_MAX_AGE_DAYS=30
 LOG_MAX_MB=20
 PIPELINE_TOOLS_PACKAGE=nipoppy-pipeline-tools
 PIPELINE_TOOLS_GIT_URL=https://github.com/nipoppy/pipeline-tools.git

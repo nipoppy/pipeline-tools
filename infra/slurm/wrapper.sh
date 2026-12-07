@@ -13,7 +13,8 @@
 #   log JOB OFFSET stdout: the job's output (slurm.log) from byte OFFSET on,
 #                  at most LOG_CHUNK_BYTES of it
 #   cancel JOB     cancel the Slurm job; deletes the job if it never started
-#   results JOB    stdout: tar with the job's outputs. Deletes the job.
+#   results JOB    stdout: tar with the job's outputs. The job directory is
+#                  kept, and deleted by a stage JOB_MAX_AGE_DAYS later.
 #
 # Exit code: 0, or 2 if the action was refused or failed. Progress goes to stderr.
 set -euo pipefail
@@ -182,7 +183,8 @@ do_results() {
     # being cancelled; the archive is still valid.
     local rc=0
     tar -C "$job/out" -cf - --warning=no-file-changed . || rc=$?
-    rm -rf -- "$job"
+    # Its age counts from now.
+    touch -- "$job"
     ((rc <= 1)) || die "couldn't send the results (tar exit code $rc)"
 }
 

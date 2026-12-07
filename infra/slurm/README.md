@@ -32,7 +32,7 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 | `status none` | | `none` | Connection check (heartbeat) |
 | `log JOB OFFSET` | | the job's output | `out/slurm.log` from byte `OFFSET` on, at most 1 MB per call |
 | `cancel JOB` | | | `scancel` if submitted, else deletes the job directory |
-| `results JOB` | | tar of the job's `out/` | Then deletes the job directory |
+| `results JOB` | | tar of the job's `out/` | Keeps the job directory, with the full Nipoppy study under `work/`, for `JOB_MAX_AGE_DAYS` (default 30) |
 
 `JOB` must match `job.` plus 10 letters or digits, and be a directory that `stage` made. The wrapper never runs a command or script that the VM sends. The job script is the wrapper's own `job.sh`, and its arguments are validated values. The Slurm resources come from the `e2e-inputs` output (`setup.yml`), as whole numbers. They are cut to `MAX_MEM_MB`, `MAX_CPUS`, `MAX_TIME_MINUTES` and to the job's `--timeout-minutes`. Each action is logged with the caller's address and exit code in `wrapper.log`, next to the jobs directory.
 
@@ -51,7 +51,10 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 | `slurm-job-id` | submit | |
 | `out/` | job | `report.json`, `logs/`, `run-info.txt`, `inputs.json`; Slurm writes `slurm.log` |
 | `exit-code` | job | The CLI's exit code, written last (124: timed out, 143: killed) |
-| `work/`, `home/`, `tmp/`, `cache/` | job | Scratch, not sent back |
+| `work/<pipeline path, / as _>/` | job | The tool's work directory: the Nipoppy study under `end_to_end/<name>-<version>/`, the step logs under `logs/`. Not sent back |
+| `home/`, `tmp/`, `cache/` | job | Scratch, not sent back |
+
+The directory stays after `results`, so the full study can be inspected on the cluster. The next `stage` deletes job directories older than `JOB_MAX_AGE_DAYS` (default 30).
 
 ## Prefetch
 
@@ -93,7 +96,7 @@ Run it by hand to prune now. The limits count bytes, not files: watch the `/proj
 3. polls `status` every `SLURM_POLL_SECONDS`, and prints the job's new output (`log`) to the workflow log;
 4. pipes `results` into the output directory.
 
-The exit code is the one in `done`. `ended TIMEOUT` and the workflow's deadline give 124, and other states give 2. The deadline is `--timeout-minutes` and covers everything, including the Slurm queue. When the deadline passes or the workflow is cancelled, it runs `cancel` and then `results`, which deletes the job directory.
+The exit code is the one in `done`. `ended TIMEOUT` and the workflow's deadline give 124, and other states give 2. The deadline is `--timeout-minutes` and covers everything, including the Slurm queue. When the deadline passes or the workflow is cancelled, it runs `cancel` and then `results`.
 
 The key is `/etc/pipeline-tools/ssh/id_ed25519-cc_robot`, owned by root, group `e2e-runners`, mode 0640. The job user can't read it. It isn't in the runner user's home, because the job hook deletes that home before each job. ssh uses only `/etc/pipeline-tools/ssh/known_hosts`, with strict host key checking.
 
