@@ -30,6 +30,7 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 | `submit JOB` | | the Slurm job id | Submits `job.sh` with the resources from `setup.yml`, capped |
 | `status JOB` | | one line | `staged`, `prefetched`, `active <Slurm state>`, `done <exit code>` or `ended <Slurm state>` (the job ended without writing an exit code, e.g. `TIMEOUT`) |
 | `status none` | | `none` | Connection check (heartbeat) |
+| `log JOB OFFSET` | | the job's output | `out/slurm.log` from byte `OFFSET` on, at most 1 MB per call |
 | `cancel JOB` | | | `scancel` if submitted, else deletes the job directory |
 | `results JOB` | | tar of the job's `out/` | Then deletes the job directory |
 
@@ -89,7 +90,7 @@ Run it by hand to prune now. The limits count bytes, not files: watch the `/proj
 
 1. pipes the input tar to `stage`;
 2. runs `prefetch` and `submit`;
-3. polls `status` every `SLURM_POLL_SECONDS`;
+3. polls `status` every `SLURM_POLL_SECONDS`, and prints the job's new output (`log`) to the workflow log;
 4. pipes `results` into the output directory.
 
 The exit code is the one in `done`. `ended TIMEOUT` and the workflow's deadline give 124, and other states give 2. The deadline is `--timeout-minutes` and covers everything, including the Slurm queue. When the deadline passes or the workflow is cancelled, it runs `cancel` and then `results`, which deletes the job directory.

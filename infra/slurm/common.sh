@@ -52,6 +52,8 @@ LICENSE_FILE=$CACHE_ROOT/licenses/freesurfer.txt
 TOOLS_VENV=$PC_LIB/venv
 # Wrapper actions and their outcome, one line each.
 AUDIT_LOG=${JOBS_ROOT%/*}/wrapper.log
+# Most bytes of job output that one log action sends.
+LOG_CHUNK_BYTES=1048576
 # A job id, as printed by stage.
 JOB_ID_PATTERN='^job\.[A-Za-z0-9]{10}$'
 

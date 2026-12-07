@@ -8,7 +8,8 @@
 #                        --timeout-minutes N -- PIPELINE...
 #        slurm-submit.sh --check
 # INPUT holds repo/ and optionally config/. The job's outputs are unpacked into
-# OUTPUT. The timeout covers everything, including waiting in the Slurm queue.
+# OUTPUT. The Slurm job's output is shown on stderr while it runs. The timeout
+# covers everything, including waiting in the Slurm queue.
 # Exit code: the CLI's (0 all checks passed, 1 a check failed, 2 the checks
 # couldn't run), or 124 if it timed out. --check exits 0 if the robot node
 # answers or E2E_BACKEND isn't slurm, else 1.
@@ -65,8 +66,10 @@ deadline=$(($(date +%s) + 10#$minutes * 60))
 seconds_left() { echo $((deadline - $(date +%s))); }
 
 job="" finished=false
+chunk=$(mktemp)
 # shellcheck disable=SC2329  # called by the traps
 cleanup() {
+    rm -f -- "$chunk"
     if [[ -n $job ]] && ! $finished; then
         log "cancelling $job"
         timeout 300 "${cluster[@]}" cancel "$job" </dev/null || true
@@ -76,9 +79,24 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM INT HUP
 
+# Print the Slurm job's output that is new since the last call. Stops after
+# 20 chunks, so that a job printing very fast can't hold up the polling.
+log_offset=0
+show_job_output() {
+    local size round
+    for round in {1..20}; do
+        timeout 120 "${cluster[@]}" log "$job" "$log_offset" </dev/null >"$chunk" || return 0
+        size=$(stat -c %s -- "$chunk")
+        ((size > 0)) || return 0
+        cat -- "$chunk" >&2
+        log_offset=$((log_offset + size))
+    done
+}
+
 # Send the results to OUTPUT and exit with RC.
 finish() {
     local rc=$1
+    show_job_output
     if ! timeout 1800 "${cluster[@]}" results "$job" </dev/null | tar -C "$output" -xf - --no-same-owner --no-same-permissions; then
         log "couldn't get the results of $job"
         [[ $rc -eq 0 ]] && rc=2
@@ -131,6 +149,7 @@ while true; do
         ((failures < 10)) || die "the robot node didn't answer 10 times in a row"
         state=$last
     fi
+    show_job_output
     if [[ $state != "$last" ]]; then
         log "Slurm job $slurm_id: $state"
         last=$state

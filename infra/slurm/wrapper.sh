@@ -10,6 +10,8 @@
 #   status JOB     prints one line: staged, prefetched, active STATE,
 #                  done EXIT_CODE or ended STATE
 #   status none    prints "none", to check the connection
+#   log JOB OFFSET stdout: the job's output (slurm.log) from byte OFFSET on,
+#                  at most LOG_CHUNK_BYTES of it
 #   cancel JOB     cancel the Slurm job; deletes the job if it never started
 #   results JOB    stdout: tar with the job's outputs. Deletes the job.
 #
@@ -150,6 +152,16 @@ do_status() {
     esac
 }
 
+do_log() {
+    [[ ${#words[@]} -eq 3 && ${words[2]} =~ ^[0-9]{1,15}$ ]] || die "usage: log JOB OFFSET"
+    local offset=${words[2]}
+    words=("${words[@]:0:2}")
+    job_arg
+    [[ -f $job/out/slurm.log ]] || return 0
+    # tail fails with SIGPIPE when head has sent a full chunk.
+    tail -c +"$((10#$offset + 1))" -- "$job/out/slurm.log" | head -c "$LOG_CHUNK_BYTES" || true
+}
+
 do_cancel() {
     job_arg
     local id
@@ -179,7 +191,8 @@ case $action in
     prefetch) do_prefetch ;;
     submit) do_submit ;;
     status) do_status ;;
+    log) do_log ;;
     cancel) do_cancel ;;
     results) do_results ;;
-    *) die "refused: only stage, prefetch, submit, status, cancel and results are allowed" ;;
+    *) die "refused: only stage, prefetch, submit, status, log, cancel and results are allowed" ;;
 esac
