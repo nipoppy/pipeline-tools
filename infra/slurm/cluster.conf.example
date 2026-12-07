@@ -22,9 +22,9 @@ SLURM_ACCOUNT=rrg-jbpoline
 JOB_NAME_PREFIX=nipoppy-e2e-
 
 # Modules loaded on the robot node and in the job. They must give python3 and
-# apptainer. The cluster's default StdEnv applies; name one first to pin it,
-# e.g. "StdEnv/2026 python/3.14 apptainer/1.5.4".
-MODULES="python/3.14 apptainer/1.5.4"
+# apptainer. Name the StdEnv first: python and apptainer versions exist only
+# under some StdEnv versions.
+MODULES="StdEnv/2026 python/3.14 apptainer/1.5.4"
 
 # Upper limits on what a pipeline's setup.yml may ask for. Larger requests are
 # cut to these.

@@ -17,7 +17,7 @@ SLURM_ACCOUNT=rrg-jbpoline
 JOB_NAME_PREFIX=nipoppy-e2e-
 # Modules loaded before running anything. They must give python3 and apptainer.
 # Empty: use what is on PATH.
-MODULES="python/3.14 apptainer/1.5.4"
+MODULES="StdEnv/2026 python/3.14 apptainer/1.5.4"
 # Upper limits on what a job may ask for.
 MAX_MEM_MB=65536
 MAX_CPUS=16
