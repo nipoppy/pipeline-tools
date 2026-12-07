@@ -152,7 +152,7 @@ Each workflow file starts with a comment that shows how to call it.
 | --- | --- |
 | [`action.yml`](action.yml) | Composite action: installs the tools and runs `check` |
 | [`validate.yml`](.github/workflows/validate.yml) | Reusable workflow: when triggered by pull requests, checks changed pipelines and comments the result on the pull request. Otherwise, checks all pipelines. |
-| [`e2e.yml`](.github/workflows/e2e.yml) | Reusable workflow: runs the end-to-end tier on the self-hosted runner |
+| [`e2e.yml`](.github/workflows/e2e.yml) | Reusable workflow: runs the end-to-end tier on the self-hosted runner and posts the results to the job summary and, optionally, a PR comment |
 | [`publish.yml`](.github/workflows/publish.yml) | Reusable workflow: publishes new versions of the existing records that a push changed |
 | [`pull.yml`](.github/workflows/pull.yml) | Reusable workflow: runs `pull` and opens a pull request that merges itself once the repo's checks pass |
 | [`runner-heartbeat.yml`](.github/workflows/runner-heartbeat.yml) | Weekly check that the self-hosted runner is online |

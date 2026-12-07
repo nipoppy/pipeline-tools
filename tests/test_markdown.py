@@ -17,7 +17,7 @@ from nipoppy_pipeline_tools.findings import (
     TierResult,
     TierStatus,
 )
-from nipoppy_pipeline_tools.markdown import MAX_CHARS, render_markdown
+from nipoppy_pipeline_tools.markdown import MAX_CHARS, merge_reports, render_markdown
 from nipoppy_pipeline_tools.tiers import base, runner
 
 BUNDLE = "pipelines/processing/tool-1.0.0"
@@ -104,16 +104,18 @@ class TestRenderMarkdown:
         assert f"{BUNDLE}/config.json" in text
         assert "static/convention/y" not in text
 
-    def test_message_is_one_line_and_escaped(self):
+    def test_first_line_is_escaped_and_rest_fenced(self):
+        message = "a <b>\n<script>\nc"
         bundle = make_bundle_report(
             static=tier_result(
-                Tier.STATIC, TierStatus.FAILED, [finding(message="a\n<script>\nb")]
+                Tier.STATIC, TierStatus.FAILED, [finding(message=message)]
             )
         )
         text = make_report([bundle]).to_markdown()
-        assert "a &lt;script&gt; b" in text
+        assert "`: a &lt;b&gt;\n" in text
+        assert "  ```\n  <script>\n  c\n  ```\n" in text
 
-    def test_details_for_diff_and_steps(self):
+    def test_report_summary_per_pipeline(self):
         bundle = make_bundle_report(
             simulation=tier_result(
                 Tier.SIMULATION,
@@ -127,17 +129,18 @@ class TestRenderMarkdown:
                     extras={
                         "dataset": "openneuro:ds1@1",
                         "steps": {"run": {"exit_code": 0, "runtime_seconds": 12.5}},
-                        "untracked_outputs": ["out.txt"],
                     },
                 )
             },
         )
         text = make_report([bundle]).to_markdown()
-        assert text.count("<details>") == 2 == text.count("</details>")
+        assert "<details>" not in text
+        assert "### Report summary" in text
+        assert text.count(f"#### `{BUNDLE}`") == 1
         assert "+--flag" in text
         assert "````diff" in text  # fence longer than the backticks inside
         assert "| `run` | 0 | 12.5 | - |" in text
-        assert "openneuro:ds1@1" in text and "out.txt" in text
+        assert "openneuro:ds1@1" in text
 
     def test_truncation_keeps_head_and_stays_under_limit(self):
         findings = [finding(message="m" * 400, file=f"f{i}") for i in range(500)]
@@ -288,3 +291,100 @@ class TestChangedSince:
         path.mkdir(parents=True)
         (path / "config.json").write_text("{}")
         assert check(tmp_path, "--changed-since", "HEAD").exit_code == 2
+
+
+def e2e_report(path, status=TierStatus.PASSED, warnings=()) -> Report:
+    report = make_report(
+        [
+            make_bundle_report(
+                path, **{"end-to-end": tier_result(Tier.END_TO_END, status)}
+            )
+        ]
+    )
+    report.tiers_requested = ["end-to-end"]
+    report.warnings = list(warnings)
+    return report
+
+
+class TestMergeAndRender:
+    def test_merge_combines_pipelines_and_warnings(self):
+        merged = merge_reports(
+            [e2e_report("p/a", warnings=["w"]), e2e_report("p/b", warnings=["w", "v"])]
+        )
+        assert [b.path for b in merged.pipelines] == ["p/a", "p/b"]
+        assert merged.warnings == ["w", "v"]
+        assert merged.tiers_requested == ["end-to-end"]
+
+    def test_merge_needs_a_report(self):
+        with pytest.raises(ValueError):
+            merge_reports([])
+
+    def test_title_link_and_missing(self):
+        text = render_markdown(
+            e2e_report("p/a"),
+            title="End-to-end",
+            missing=["p/b"],
+            link="https://example.org/run",
+        )
+        assert text.startswith("## End-to-end: checks failed\n")
+        assert "[Workflow run](https://example.org/run)" in text
+        assert "| `p/a` | passed |" in text
+        assert "| `p/b` | **failed**: no report |" in text
+        assert "before writing one" in text
+
+    def test_passed_without_missing(self):
+        text = render_markdown(e2e_report("p/a"), title="End-to-end")
+        assert text.startswith("## End-to-end: all checks passed\n")
+        assert "no report" not in text
+
+    def test_multiline_message_is_collapsed(self):
+        bundle = make_bundle_report(
+            static=tier_result(
+                Tier.STATIC,
+                TierStatus.PASSED,
+                [finding(message="2 files:\na.txt\nb.txt", blocking=False)],
+            )
+        )
+        text = make_report([bundle]).to_markdown()
+        assert (
+            "`: 2 files:\n  <details>\n  <summary>Show 2 more line(s)</summary>" in text
+        )
+        assert "  a.txt\n  b.txt\n" in text
+        assert not any(line.endswith(" ") for line in text.splitlines())
+
+    def test_hide_tiers(self):
+        report = make_report()
+        assert "tiers:" in render_markdown(report)
+        assert "tiers:" not in render_markdown(report, show_tiers=False)
+
+
+def render(*args):
+    return CliRunner().invoke(main, ["render-report", *map(str, args)])
+
+
+class TestRenderReportCommand:
+    def test_merges_reports(self, tmp_path):
+        paths = []
+        for name, status in (("a", TierStatus.PASSED), ("b", TierStatus.FAILED)):
+            path = tmp_path / f"{name}.json"
+            e2e_report(f"p/{name}", status).write_json(path)
+            paths.append(path)
+        out = tmp_path / "out.md"
+        result = render(*paths, "--title", "End-to-end", "--output", out)
+        assert result.exit_code == 0, result.output
+        text = out.read_text()
+        assert text.startswith("## End-to-end: checks failed")
+        assert "| `p/a` | passed |" in text and "| `p/b` | **failed** (0) |" in text
+
+    def test_only_missing(self):
+        result = render("--missing", "p/a")
+        assert result.exit_code == 0, result.output
+        assert "| `p/a` | **failed**: no report |" in result.output
+
+    def test_nothing_given_exits_2(self):
+        assert render().exit_code == 2
+
+    def test_unreadable_report_exits_2(self, tmp_path):
+        path = tmp_path / "bad.json"
+        path.write_text("{}")
+        assert render(path).exit_code == 2

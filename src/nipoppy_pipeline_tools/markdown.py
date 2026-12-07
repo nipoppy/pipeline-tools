@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from nipoppy_pipeline_tools.findings import (
@@ -31,14 +33,25 @@ _STATUS_LABELS = {
 }
 
 
-def render_markdown(report: Report, max_chars: int = MAX_CHARS) -> str:
+def render_markdown(
+    report: Report,
+    max_chars: int = MAX_CHARS,
+    title: str = "Pipeline checks",
+    missing: Sequence[str] = (),
+    link: str | None = None,
+    show_tiers: bool = True,
+) -> str:
     """Return the Markdown summary of ``report``, at most ``max_chars`` long.
+
+    ``missing`` lists pipelines that have no result in the report; they count
+    as failed. ``link`` is a URL shown under the heading, e.g. the CI run.
+    ``show_tiers`` adds the requested tiers to the provenance line.
 
     Sections are written in priority order (table, failures, warnings,
     details); each one gets what the earlier ones left, and is cut with a note
     when it doesn't fit.
     """
-    head = _heading(report) + _table(report)
+    head = _heading(report, title, missing, link, show_tiers) + _table(report, missing)
     remaining = max_chars - len(head) - _RESERVE
     parts = [head]
     sections = (
@@ -50,7 +63,7 @@ def render_markdown(report: Report, max_chars: int = MAX_CHARS) -> str:
             "Warnings",
             [_finding_line(b, f) for b, f in _findings(report, blocking=False)],
         ),
-        ("Details", _details(report)),
+        ("Report summary", _pipeline_summaries(report)),
     )
     for title, items in sections:
         if not items:
@@ -61,38 +74,80 @@ def render_markdown(report: Report, max_chars: int = MAX_CHARS) -> str:
     return "".join(parts)[:max_chars].rstrip() + "\n"
 
 
-def _heading(report: Report) -> str:
-    verdict = "checks failed" if report.blocking else "all checks passed"
+def merge_reports(reports: Sequence[Report]) -> Report:
+    """Return one report with the pipelines of all ``reports``.
+
+    Provenance (versions, commit) comes from the first report; tiers and
+    warnings are combined.
+    """
+    if not reports:
+        raise ValueError("No reports to merge.")
+    first = reports[0]
+    return replace(
+        first,
+        tiers_requested=list(
+            dict.fromkeys(t for r in reports for t in r.tiers_requested)
+        ),
+        warnings=list(dict.fromkeys(w for r in reports for w in r.warnings)),
+        pipelines=[b for r in reports for b in r.pipelines],
+    )
+
+
+def _heading(
+    report: Report,
+    title: str,
+    missing: Sequence[str],
+    link: str | None,
+    show_tiers: bool,
+) -> str:
+    failed = report.blocking or bool(missing)
+    verdict = "checks failed" if failed else "all checks passed"
     commit = f"`{report.git_commit[:10]}`" if report.git_commit else "unknown"
     if report.git_dirty:
         commit += " (uncommitted changes)"
-    lines = [
-        f"## Pipeline checks: {verdict}",
-        "",
+    lines = [f"## {title}: {verdict}", ""]
+    if link:
+        lines += [f"[Workflow run]({link})", ""]
+    provenance = (
         f"nipoppy-pipeline-tools {report.tool_version}, "
-        f"Nipoppy {report.nipoppy_version}, commit {commit}, "
-        f"tiers: {', '.join(report.tiers_requested)}",
-        "",
-    ]
+        f"Nipoppy {report.nipoppy_version}, commit {commit}"
+    )
+    if show_tiers:
+        provenance += f", tiers: {', '.join(report.tiers_requested)}"
+    lines += [provenance, ""]
     lines.extend(f"> {_inline(w, MAX_MESSAGE_CHARS)}" for w in report.warnings)
     if report.warnings:
         lines.append("")
     return "\n".join(lines) + "\n"
 
 
-def _table(report: Report) -> str:
-    if not report.pipelines:
+def _table(report: Report, missing: Sequence[str] = ()) -> str:
+    if not report.pipelines and not missing:
         return "No pipelines were checked.\n"
-    tiers = [
-        t.value for t in TIER_ORDER if any(t.value in b.tiers for b in report.pipelines)
-    ]
+    tiers = (
+        [
+            t.value
+            for t in TIER_ORDER
+            if any(t.value in b.tiers for b in report.pipelines)
+        ]
+        or list(report.tiers_requested)
+        or ["result"]
+    )
     rows = ["| Bundle | " + " | ".join(tiers) + " |"]
     rows.append("| --- |" + " --- |" * len(tiers))
     for bundle in report.pipelines[:MAX_TABLE_ROWS]:
         cells = [_status(bundle.tiers.get(t)) for t in tiers]
         rows.append(f"| `{_cell(bundle.path)}` | " + " | ".join(cells) + " |")
+    for path in missing[: max(0, MAX_TABLE_ROWS - len(report.pipelines))]:
+        cells = [f"{_STATUS_LABELS[TierStatus.FAILED]}: no report"] * len(tiers)
+        rows.append(f"| `{_cell(path)}` | " + " | ".join(cells) + " |")
     text = "\n".join(rows) + "\n"
-    omitted = len(report.pipelines) - MAX_TABLE_ROWS
+    if missing:
+        text += (
+            "\nNo report means the job failed, timed out or was cancelled before "
+            "writing one. See the job's log.\n"
+        )
+    omitted = len(report.pipelines) + len(missing) - MAX_TABLE_ROWS
     if omitted > 0:
         text += f"\n{omitted} more pipelines are not shown. See the JSON report.\n"
     return text
@@ -122,28 +177,40 @@ def _findings(report: Report, blocking: bool) -> list[tuple[PipelineReport, Find
 
 def _finding_line(bundle: PipelineReport, finding: Finding) -> str:
     where = bundle.path + (f"/{finding.file}" if finding.file else "")
-    message = _inline(finding.message, MAX_MESSAGE_CHARS)
-    return f"- `{finding.check_id}` in `{_cell(where)}`: {message}\n"
+    first, _, rest = finding.message.strip().partition("\n")
+    line = f"- `{finding.check_id}` in `{_cell(where)}`: "
+    line += _inline(first, MAX_MESSAGE_CHARS) + "\n"
+    if rest.strip():
+        # Lists and other long text go in a collapsed block under the item.
+        count = len(rest.strip().splitlines())
+        body = rest.strip()[: MAX_MESSAGE_CHARS * 4]
+        block = _details_block(f"Show {count} more line(s)", _fence(body))
+        line += "".join(f"  {x}" if x.strip() else x for x in block.splitlines(True))
+    return line
 
 
-def _details(report: Report) -> list[str]:
+def _pipeline_summaries(report: Report) -> list[str]:
+    """Return one block per pipeline with tier outputs, under its own heading."""
     blocks = []
     for bundle in report.pipelines:
-        for name, result in bundle.tiers.items():
+        parts = []
+        for result in bundle.tiers.values():
             diff = result.extras.get("command_diff")
             if diff:
-                blocks.append(_diff_block(bundle.path, diff))
+                parts.append(_diff_part(diff))
             if result.extras.get("steps"):
-                blocks.append(_steps_block(bundle.path, name, result.extras))
+                parts.append(_steps_part(result.extras))
+        if parts:
+            blocks.append(f"#### `{_cell(bundle.path)}`\n\n" + "\n".join(parts) + "\n")
     return blocks
 
 
-def _diff_block(path: str, diff: dict[str, str]) -> str:
+def _diff_part(diff: dict[str, str]) -> str:
     body = "\n".join(f"# {step}\n{text}" for step, text in diff.items())
-    return _details_block(f"Command diff: {_cell(path)}", _fence(body, "diff"))
+    return "Command diff:\n\n" + _fence(body, "diff")
 
 
-def _steps_block(path: str, tier: str, extras: dict[str, Any]) -> str:
+def _steps_part(extras: dict[str, Any]) -> str:
     lines = []
     for key in ("dataset", "participant_id", "session_id", "image_digest"):
         if extras.get(key):
@@ -154,11 +221,7 @@ def _steps_block(path: str, tier: str, extras: dict[str, Any]) -> str:
         keys = ("exit_code", "runtime_seconds", "peak_memory_mb")
         cells = [_number(run.get(k)) for k in keys]
         lines.append(f"| `{_cell(step)}` | " + " | ".join(cells) + " |")
-    untracked = extras.get("untracked_outputs")
-    if untracked:
-        lines += ["", "Untracked outputs:", ""]
-        lines += [f"- `{_cell(p)}`" for p in untracked]
-    return _details_block(f"{tier}: {_cell(path)}", "\n".join(lines) + "\n")
+    return "\n".join(lines) + "\n"
 
 
 def _details_block(summary: str, body: str) -> str:

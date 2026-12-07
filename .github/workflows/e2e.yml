@@ -1,14 +1,18 @@
 # Reusable workflow: run the end-to-end tier on the self-hosted VM runner, as
-# one job per pipeline.
+# one job per pipeline, then write the results to the job summary and, with
+# `pr-number`, to a PR comment.
 #
 #   jobs:
 #     e2e:
 #       uses: nipoppy/pipeline-tools/.github/workflows/e2e.yml@vX.Y.Z
+#       permissions:
+#         contents: read
+#         pull-requests: write
 #       with:
 #         pipelines: pipelines/processing/mriqc-24.0.2
 #
 # To test a pull request, start the caller from the default branch and pass the
-# pull request's head commit as `ref`.
+# pull request's head commit as `ref` and its number as `pr-number`.
 name: end-to-end
 
 on:
@@ -30,6 +34,10 @@ on:
         description: "Timeout of each pipeline's job, including waiting for another end-to-end job to finish and, on a Slurm cluster, in the queue. Default: 780 (13 hours)."
         type: number
         default: 780
+      pr-number:
+        description: "Pull request to post the results on, as one comment that later runs update. Default: none (job summary only)."
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -144,3 +152,76 @@ jobs:
           path: output/
           if-no-files-found: warn
           retention-days: 30
+
+  summary:
+    name: summary
+    needs: [guard, end-to-end]
+    if: ${{ !cancelled() && needs.guard.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Download the reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: end-to-end-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: artifacts
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install nipoppy-pipeline-tools
+        env:
+          VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          if [[ $VERSION =~ ^[0-9a-f]{40}$ ]]; then
+            python -m pip install "nipoppy-pipeline-tools @ git+https://github.com/nipoppy/pipeline-tools@$VERSION"
+          else
+            python -m pip install "nipoppy-pipeline-tools==$VERSION"
+          fi
+
+      - name: Write the job summary
+        env:
+          PIPELINES: ${{ needs.guard.outputs.pipelines }}
+          PREFIX: end-to-end-${{ github.run_id }}-${{ github.run_attempt }}-
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          args=(--title End-to-end --hide-tiers --link "$RUN_URL" --output e2e-summary.md)
+          mapfile -t pipelines < <(jq -r '.[]' <<<"$PIPELINES")
+          for pipeline in "${pipelines[@]}"; do
+            # Same artifact name as in the end-to-end job.
+            report="artifacts/$PREFIX${pipeline//[\/:]/_}/report.json"
+            if [[ -f $report ]]; then
+              args+=("$report")
+            else
+              args+=(--missing "$pipeline")
+            fi
+          done
+          nipoppy-pipeline-tools render-report "${args[@]}"
+          cat e2e-summary.md >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Post or update the PR comment
+        if: inputs.pr-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          set -euo pipefail
+          [[ $PR_NUMBER =~ ^[0-9]+$ ]] || { echo "::error::invalid pr-number: $PR_NUMBER"; exit 1; }
+          marker='<!-- nipoppy-pipeline-tools-e2e -->'
+          { echo "$marker"; cat e2e-summary.md; } >comment.md
+          id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" |
+            head -n 1)
+          if [[ -n $id ]]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$id" -F body=@comment.md >/dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@comment.md >/dev/null
+          fi

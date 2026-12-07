@@ -43,6 +43,7 @@ from nipoppy_pipeline_tools.findings import (
     Severity,
     Tier,
 )
+from nipoppy_pipeline_tools.markdown import merge_reports, render_markdown
 from nipoppy_pipeline_tools.nipoppy_cli import upload_pipeline
 from nipoppy_pipeline_tools.schemas.zenodo_ids import ZENODO_IDS_FILENAME, ZenodoIds
 from nipoppy_pipeline_tools.sync import (
@@ -1252,6 +1253,84 @@ def e2e_inputs_command(
         raise SetupError(str(error)) from None
     ctx = CheckContext(repo_root=repo_root, config=config, bundles=all_bundles)
     text = json.dumps(e2e_inputs.inputs_file(bundle, ctx), indent=2) + "\n"
+    if output_path:
+        output_path.write_text(text)
+    else:
+        click.echo(text, nl=False)
+
+
+@main.command("render-report")
+@click.argument(
+    "reports",
+    nargs=-1,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option(
+    "--title",
+    default="Pipeline checks",
+    help="Heading of the summary, followed by the verdict.",
+)
+@click.option(
+    "--missing",
+    multiple=True,
+    metavar="PIPELINE",
+    help="Pipeline that should have a report but has none, e.g. because its job "
+    "timed out. Counts as failed. Can be repeated.",
+)
+@click.option("--link", metavar="URL", help="URL shown under the heading.")
+@click.option(
+    "--hide-tiers",
+    is_flag=True,
+    help="Leave the requested tiers out of the heading, e.g. when the title "
+    "already names the tier.",
+)
+@click.option(
+    "--output",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    show_default="standard output",
+    help="Write the Markdown to this path.",
+)
+def render_report_command(
+    reports: tuple[Path, ...],
+    title: str,
+    missing: tuple[str, ...],
+    link: str | None,
+    hide_tiers: bool,
+    output_path: Path | None,
+) -> None:
+    """Write a Markdown summary of one or more JSON reports, as one report.
+
+    For PR comments and job summaries, e.g. of an end-to-end run with one
+    report per pipeline.
+
+    \b
+    Exit codes:
+      0  written, whatever the reports' results
+      2  no report or --missing given, or a report couldn't be read
+    """
+    _require_parent(output_path, "--output")
+    if not reports and not missing:
+        raise SetupError("Give at least one report or --missing pipeline.")
+    loaded = []
+    for path in reports:
+        try:
+            loaded.append(Report.read_json(path))
+        except (OSError, ValueError, KeyError) as error:
+            raise SetupError(f"{path}: {error}") from None
+    if loaded:
+        report = merge_reports(loaded)
+    else:
+        report = Report(
+            tool_version=__version__, nipoppy_version="unknown", tiers_requested=[]
+        )
+    text = render_markdown(
+        report,
+        title=title,
+        missing=list(missing),
+        link=link,
+        show_tiers=not hide_tiers,
+    )
     if output_path:
         output_path.write_text(text)
     else:
