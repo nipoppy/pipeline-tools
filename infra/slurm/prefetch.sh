@@ -29,7 +29,7 @@ base_env=(
     "TMPDIR=$job/tmp"
     "UV_CACHE_DIR=$job/cache/uv"
     "UV_NO_CONFIG=1"
-    "UV_PYTHON_PREFERENCE=only-system"
+    "${UV_PYTHON_ENV[@]}"
 )
 
 log "installing nipoppy-pipeline-tools $spec"

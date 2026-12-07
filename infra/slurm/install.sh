@@ -23,7 +23,8 @@ done
 
 umask 077
 mkdir -p -- "$dest"
-dest=$(cd "$dest" && pwd)
+# The resolved path, as the key's command= and the venvs' links use it.
+dest=$(cd "$dest" && pwd -P)
 chmod -R u+w -- "$dest"
 install -m 0500 "$src/slurm/wrapper.sh" "$src/slurm/prefetch.sh" "$src/slurm/job.sh" \
     "$src/slurm/prune-cache.sh" \
@@ -36,10 +37,40 @@ install -m 0400 "$src/slurm/common.sh" "$src/scripts/lib.sh" "$dest/"
 # shellcheck source=common.sh
 source "$dest/common.sh"
 
+# uv, from its GitHub release, checked against the release's checksum.
+asset="uv-x86_64-unknown-linux-gnu"
+if [[ -n $UV_VERSION ]]; then
+    uv_url=https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$asset.tar.gz
+else
+    uv_url=https://github.com/astral-sh/uv/releases/latest/download/$asset.tar.gz
+fi
+uv=$UV_BIN_DIR/uv
+if [[ ! -x $uv ]] || { [[ -n $UV_VERSION ]] && [[ $("$uv" --version) != "uv $UV_VERSION"* ]]; }; then
+    log "installing uv from $uv_url"
+    tmp=$(mktemp -d)
+    curl -fsSL -o "$tmp/$asset.tar.gz" "$uv_url"
+    curl -fsSL -o "$tmp/$asset.tar.gz.sha256" "$uv_url.sha256"
+    (cd "$tmp" && sha256sum -c "$asset.tar.gz.sha256")
+    tar -C "$tmp" -xzf "$tmp/$asset.tar.gz"
+    mkdir -p -- "$UV_BIN_DIR"
+    install -m 0700 "$tmp/$asset/uv" "$UV_BIN_DIR/"
+    rm -rf -- "$tmp"
+fi
+
+export UV_CACHE_DIR
+UV_CACHE_DIR=$(mktemp -d)
+log "installing Python $PYTHON_VERSION into $PYTHON_DIR"
+env "${UV_PYTHON_ENV[@]}" UV_PYTHON_DOWNLOADS=automatic "$uv" python install --quiet "$PYTHON_VERSION"
+# A venv made with another Python (e.g. a module's) is made again.
+if [[ -e $TOOLS_VENV && $(readlink -f "$TOOLS_VENV/bin/python") != "$(readlink -f "$PYTHON_DIR")"/* ]]; then
+    log "replacing $TOOLS_VENV, which doesn't use the managed Python"
+    rm -rf -- "$TOOLS_VENV"
+fi
+[[ -x $TOOLS_VENV/bin/python ]] || env "${UV_PYTHON_ENV[@]}" "$uv" venv --quiet "$TOOLS_VENV"
 log "installing $TOOLS_REQUIREMENTS into $TOOLS_VENV"
-[[ -x $TOOLS_VENV/bin/python ]] || python3 -m venv "$TOOLS_VENV"
 # shellcheck disable=SC2086  # a space-separated list of requirements
-"$TOOLS_VENV/bin/python" -m pip install --quiet --upgrade $TOOLS_REQUIREMENTS
+env "${UV_PYTHON_ENV[@]}" "$uv" pip install --quiet --upgrade --python "$TOOLS_VENV/bin/python" $TOOLS_REQUIREMENTS
+rm -rf -- "$UV_CACHE_DIR"
 
 mkdir -p -- "$CACHE_ROOT"/{containers,data,templateflow,licenses,.home} "$JOBS_ROOT"
 touch -- "$CACHE_LOCK_FILE"

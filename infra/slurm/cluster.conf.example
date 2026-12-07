@@ -21,10 +21,14 @@ SLURM_ACCOUNT=rrg-jbpoline
 # Slurm job names are this prefix plus the job id.
 JOB_NAME_PREFIX=nipoppy-e2e-
 
-# Modules loaded on the robot node and in the job. They must give python3 and
-# apptainer. Name the StdEnv first: python and apptainer versions exist only
-# under some StdEnv versions.
-MODULES="StdEnv/2026 python/3.14 apptainer/1.5.4"
+# Modules loaded on the robot node and in the job. They must give apptainer.
+# Name the StdEnv first: apptainer versions exist only under some StdEnv
+# versions.
+MODULES="StdEnv/2026 apptainer/1.5.4"
+
+# Python of the venvs, a uv-managed build installed by install.sh (Alliance's
+# Python modules refuse PyPI's manylinux wheels). Re-run install.sh after a change.
+PYTHON_VERSION=3.14
 
 # Upper limits on what a pipeline's setup.yml may ask for. Larger requests are
 # cut to these.

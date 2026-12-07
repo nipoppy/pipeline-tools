@@ -15,9 +15,14 @@ CACHE_ROOT=/project/def-jbpoline/$USER/pipeline-tools-cache
 JOBS_ROOT=/scratch/$USER/pipeline-tools-e2e/jobs
 SLURM_ACCOUNT=rrg-jbpoline
 JOB_NAME_PREFIX=nipoppy-e2e-
-# Modules loaded before running anything. They must give python3 and apptainer.
-# Empty: use what is on PATH.
-MODULES="StdEnv/2026 python/3.14 apptainer/1.5.4"
+# Modules loaded before running anything. They must give apptainer. Empty: use
+# what is on PATH.
+MODULES="StdEnv/2026 apptainer/1.5.4"
+# Python of the venvs: a uv-managed build, not a module. Alliance's Python
+# modules refuse PyPI's manylinux wheels, so pip and uv would compile packages.
+PYTHON_VERSION=3.14
+# uv release installed by install.sh, e.g. 0.9.5. Empty: the latest release.
+UV_VERSION=""
 # Upper limits on what a job may ask for.
 MAX_MEM_MB=65536
 MAX_CPUS=16
@@ -33,7 +38,7 @@ JOB_MAX_AGE_DAYS=7
 LOG_MAX_MB=20
 PIPELINE_TOOLS_PACKAGE=nipoppy-pipeline-tools
 PIPELINE_TOOLS_GIT_URL=https://github.com/nipoppy/pipeline-tools.git
-TOOLS_REQUIREMENTS="uv openneuro-py templateflow"
+TOOLS_REQUIREMENTS="openneuro-py templateflow"
 
 # shellcheck source=../scripts/lib.sh
 source "$PC_LIB/lib.sh"
@@ -50,6 +55,8 @@ CACHE_LOCK_FILE=$CACHE_ROOT/.lock
 REGISTRY_ALLOWLIST=$PC_LIB/registry-allowlist
 LICENSE_FILE=$CACHE_ROOT/licenses/freesurfer.txt
 TOOLS_VENV=$PC_LIB/venv
+UV_BIN_DIR=$PC_LIB/bin
+PYTHON_DIR=$PC_LIB/python
 # Wrapper actions and their outcome, one line each.
 AUDIT_LOG=${JOBS_ROOT%/*}/wrapper.log
 # Most bytes of job output that one log action sends.
@@ -71,4 +78,14 @@ load_modules() {
     set -u
 }
 load_modules
-TOOLS_PATH=$TOOLS_VENV/bin:$PATH
+# Alliance's Python settings must not reach the uv-managed Python.
+unset PYTHONPATH PIP_CONFIG_FILE
+TOOLS_PATH=$TOOLS_VENV/bin:$UV_BIN_DIR:$PATH
+# uv settings for creating venvs with the managed Python that install.sh installed.
+UV_PYTHON_ENV=(
+    "UV_PYTHON=$PYTHON_VERSION"
+    "UV_PYTHON_INSTALL_DIR=$PYTHON_DIR"
+    "UV_PYTHON_PREFERENCE=only-managed"
+    "UV_PYTHON_DOWNLOADS=never"
+    "UV_LINK_MODE=copy"
+)
