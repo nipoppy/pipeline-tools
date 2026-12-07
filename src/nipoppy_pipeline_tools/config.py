@@ -317,7 +317,7 @@ class EndToEndDefaults(_Model):
 
     timeout_minutes: PositiveInt = 720
     slurm: SlurmResources = Field(
-        default_factory=lambda: SlurmResources(mem="16G", cpus=4, time="12:00:00"),
+        default_factory=lambda: SlurmResources(mem="64G", cpus=8, time="12:00:00"),
         description="Resources of the job when the tier runs on a Slurm cluster.",
     )
 

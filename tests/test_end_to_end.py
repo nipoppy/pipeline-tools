@@ -538,7 +538,7 @@ class TestInputsFile:
         assert entry["image_digest"] == DIGEST
         assert entry["image"] == ["image", f"docker://{DIGEST}"]
         assert entry["dataset"] == ["openneuro", "ds000001", "1.0.0", "01", "01"]
-        assert entry["slurm"] == {"mem_mb": 32768, "cpus": 4, "time_minutes": 120}
+        assert entry["slurm"] == {"mem_mb": 32768, "cpus": 8, "time_minutes": 120}
         assert data["slurm"] == entry["slurm"]
         assert data["skipped"] == {}
 

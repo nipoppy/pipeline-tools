@@ -10,8 +10,8 @@ e2e_defaults:
   timeout_minutes: 720
   # Resources of the job when the tier runs on a Slurm cluster.
   slurm:
-    mem: 16G
-    cpus: 4
+    mem: 64G
+    cpus: 8
     time: "12:00:00"
 pipelines:
   fmriprep:                  # every fmriprep version...
@@ -32,8 +32,7 @@ pipelines:
           sloppy: true
       timeout_minutes: 600
       slurm:                 # unset fields come from e2e_defaults.slurm
-        mem: 32G
-        cpus: 8
+        time: "8:00:00"
     versions:
       "20.2.7":              # ...except this one, which replaces the block above
         variables:
