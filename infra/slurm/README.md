@@ -145,10 +145,13 @@ The job runs as the cluster account, not as a dedicated `e2e-job` user. A pipeli
 
 A dedicated account or group would restore most of the VM's separation.
 
-## To verify on the cluster
+## Tested on Rorqual
 
-- The robot node's host name, and that `module` and `MODULES` load there in a forced-command session.
-- That `apptainer pull` of a large image works on the robot node, within its CPU and memory limits.
-- `flock` on the `/project` file system (the cache lock).
-- Unprivileged `--net --network none` with the cluster's Apptainer.
-- That uv's managed Python and PyPI's wheels (numpy, pandas) work on compute nodes. Alliance's Python modules refuse PyPI's manylinux wheels, so the venvs use a uv-managed Python in the install directory instead.
+A full run of mriqc-24.0.2 passed, which showed that:
+
+- `module` and `MODULES` load in the key's forced-command session on the robot node;
+- `apptainer pull` of the mriqc image works on the robot node;
+- uv's managed Python and PyPI's wheels work on compute nodes (Alliance's Python modules refuse PyPI's manylinux wheels, hence the uv-managed Python);
+- Apptainer 1.3.5 (StdEnv/2023) and 1.5.4 (StdEnv/2026) both run `--net --network none` unprivileged on compute nodes.
+
+Still to verify: `flock` across hosts on `/project` (the cache lock), if the robot node name points to several hosts.

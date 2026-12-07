@@ -27,10 +27,13 @@ SLURM_ACCOUNT=""
 # Slurm job names are this prefix plus the job id.
 JOB_NAME_PREFIX=nipoppy-e2e-
 
-# Modules loaded on the robot node and in the job. They must give apptainer.
-# Name the StdEnv first: apptainer versions exist only under some StdEnv
-# versions.
-MODULES="StdEnv/2026 apptainer/1.5.4"
+# Modules loaded on the robot node and in the job. They must give apptainer
+# 1.0 or later that can run with --network none unprivileged. Without versions
+# they are the defaults, which the login environment already has, so nothing
+# is reloaded. To pin a version, name the StdEnv first, e.g.
+# "StdEnv/2026 apptainer/1.5.4": apptainer versions exist only under some
+# StdEnv versions.
+MODULES="StdEnv apptainer"
 
 # Python of the venvs, a uv-managed build installed by install.sh (Alliance's
 # Python modules refuse PyPI's manylinux wheels). Re-run install.sh after a change.

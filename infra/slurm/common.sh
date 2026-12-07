@@ -17,8 +17,9 @@ JOBS_ROOT=""
 SLURM_ACCOUNT=""
 JOB_NAME_PREFIX=nipoppy-e2e-
 # Modules loaded before running anything. They must give apptainer. Empty: use
-# what is on PATH.
-MODULES="StdEnv/2026 apptainer/1.5.4"
+# what is on PATH. Without versions they are the defaults, which the login
+# environment already has, so nothing is reloaded.
+MODULES="StdEnv apptainer"
 # Python of the venvs: a uv-managed build, not a module. Alliance's Python
 # modules refuse PyPI's manylinux wheels, so pip and uv would compile packages.
 PYTHON_VERSION=3.14
