@@ -109,7 +109,7 @@ The key is `/etc/pipeline-tools/ssh/id_ed25519-cc_robot`, owned by root, group `
 
    `<install dir>` must be an absolute path on a file system that both the robot node and the compute nodes see, e.g. under `/home` or `/project`. Don't use `/scratch`, whose files are purged. The SSH key's `command=` names this path, so moving it means registering the key again.
 
-   Check `<install dir>/cluster.conf` (account, paths, modules, limits) and `registry-allowlist`. Re-run `install.sh` to update. It keeps both files.
+   The first run creates `<install dir>/cluster.conf` and stops: set `CACHE_ROOT`, `JOBS_ROOT` and `SLURM_ACCOUNT` there, which have no default, check the modules and limits, then run `install.sh` again. Check `registry-allowlist` too. Re-run `install.sh` to update. It keeps both files.
 2. **On the VM**, as root:
 
    ```console

@@ -11,9 +11,10 @@ USER=${USER:-$(id -un)}
 
 # --- Defaults (override in cluster.conf) ----------------------------------------
 PC_LIB=${BASH_SOURCE[0]%/*}
-CACHE_ROOT=/project/def-jbpoline/$USER/pipeline-tools-cache
-JOBS_ROOT=/scratch/$USER/pipeline-tools-e2e/jobs
-SLURM_ACCOUNT=rrg-jbpoline
+# Site-specific, so no default: set them in cluster.conf.
+CACHE_ROOT=""
+JOBS_ROOT=""
+SLURM_ACCOUNT=""
 JOB_NAME_PREFIX=nipoppy-e2e-
 # Modules loaded before running anything. They must give apptainer. Empty: use
 # what is on PATH.
@@ -48,6 +49,8 @@ if [[ -r $PC_LIB/cluster.conf ]]; then
     source "$PC_LIB/cluster.conf"
 fi
 
+[[ -n $CACHE_ROOT && -n $JOBS_ROOT && -n $SLURM_ACCOUNT ]] ||
+    die "set CACHE_ROOT, JOBS_ROOT and SLURM_ACCOUNT in $PC_LIB/cluster.conf"
 # Resolved, because paths given to the container must be real: /project/<group>
 # is a symlink that doesn't exist inside the container.
 CACHE_ROOT=$(readlink -m -- "$CACHE_ROOT")
