@@ -96,7 +96,9 @@ def check_log_placeholders(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report [[...]] placeholders that are left in the logs."""
     execution = _ran(bundle, ctx)
     findings = []
-    for log in sorted(execution.log_dir.rglob("*.log")):
+    # Only the captured output: Nipoppy's own logs (nipoppy-*/) also hold its
+    # debug messages, e.g. the descriptor.
+    for log in sorted(execution.log_dir.glob("*.log")):
         found = sorted(set(PLACEHOLDER.findall(log.read_text(errors="replace"))))
         if found:
             shown = ", ".join(found[:MAX_LISTED])
@@ -299,6 +301,7 @@ def _execute(
             run.nipoppy_args("process", study.root, bundle, step, "--simulate"),
             execution.log_dir / f"simulate-{step}.log",
             timeout,
+            run.nipoppy_log_dir(study.root),
         )
         execution.simulations[step] = result
         progress(f"step {step}: simulation {_outcome(result)}")
@@ -325,6 +328,7 @@ def _execute(
                 ),
                 execution.log_dir / f"{step}.log",
                 timeout,
+                run.nipoppy_log_dir(study.root),
             )
         finally:
             if undo is not None:
@@ -354,6 +358,7 @@ def _execute(
             ),
             execution.log_dir / f"tracker-{step}.log",
             timeout,
+            run.nipoppy_log_dir(study.root),
         )
         if result.exit_code != 0:
             execution.tracker[step] = (

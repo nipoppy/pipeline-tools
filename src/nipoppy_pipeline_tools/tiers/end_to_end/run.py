@@ -48,6 +48,8 @@ from nipoppy_pipeline_tools.tiers.simulation.study import (
 
 CACHE_FETCH_ENV = "PIPELINE_TOOLS_CACHE_FETCH"
 MOUNT_ROOT_ENV = "PIPELINE_TOOLS_MOUNT_ROOT"
+# Last line of a step log when Nipoppy wrote no log file during the step.
+MISSING_NIPOPPY_LOGS = "[pipeline-tools] no Nipoppy log files under"
 END_TO_END_DIRNAME = "end_to_end"
 LOGS_DIRNAME = "logs"
 # Seconds between SIGTERM and SIGKILL when a step times out.
@@ -175,14 +177,57 @@ def strip_trailing_whitespace(path: Path) -> None:
     stripped.replace(path)
 
 
-def run_logged(args: list[str], log: Path, timeout_seconds: float) -> ProcessRun:
+def nipoppy_log_dir(study_root: Path) -> Path:
+    """Return the directory where Nipoppy writes its own logs for ``study_root``."""
+    return DatasetLayout(dpath_root=study_root).dpath_logs
+
+
+def _log_files(directory: Path | None) -> dict[Path, tuple[int, int]]:
+    """Return the size and modification time of each file under ``directory``."""
+    if directory is None or not directory.is_dir():
+        return {}
+    return {
+        path: (stat.st_size, stat.st_mtime_ns)
+        for path in directory.rglob("*")
+        if path.is_file() and not path.is_symlink() and (stat := path.stat())
+    }
+
+
+def _copy_changed_logs(
+    directory: Path, before: dict[Path, tuple[int, int]], target: Path
+) -> int:
+    """Copy the files under ``directory`` that are new or changed since ``before``.
+
+    They go into ``target``, with their paths relative to ``directory``. Returns
+    the number of files copied.
+    """
+    copied = 0
+    for path, state in _log_files(directory).items():
+        if before.get(path) != state:
+            copy = target / path.relative_to(directory)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, copy)
+            copied += 1
+    return copied
+
+
+def run_logged(
+    args: list[str],
+    log: Path,
+    timeout_seconds: float,
+    nipoppy_logs: Path | None = None,
+) -> ProcessRun:
     """Run ``args`` with output in ``log``; kill its process group at the timeout.
 
-    Trailing whitespace is removed from each line of ``log`` afterwards.
+    Trailing whitespace is removed from each line of ``log`` afterwards. Files
+    that the command wrote or changed under ``nipoppy_logs`` are copied to the
+    directory ``nipoppy-<log name without .log>`` next to ``log``; if there are
+    none, ``log`` ends with a line saying so.
 
     Peak memory is the child's own ``ru_maxrss`` from ``wait4``.
     """
     log.parent.mkdir(parents=True, exist_ok=True)
+    before = _log_files(nipoppy_logs)
     env = nipoppy_env()
     start = time.monotonic()
     timed_out = False
@@ -206,6 +251,12 @@ def run_logged(args: list[str], log: Path, timeout_seconds: float) -> ProcessRun
             time.sleep(POLL_SECONDS)
     process.returncode = 0  # already reaped by wait4
     strip_trailing_whitespace(log)
+    if nipoppy_logs is not None and not _copy_changed_logs(
+        nipoppy_logs, before, log.with_name(f"nipoppy-{log.stem}")
+    ):
+        # Nipoppy may have moved its logs, or failed before opening them.
+        with log.open("a") as handle:
+            handle.write(f"{MISSING_NIPOPPY_LOGS} {nipoppy_logs}\n")
     exit_code = TIMEOUT_EXIT_CODE if timed_out else os.waitstatus_to_exitcode(status)
     return ProcessRun(
         exit_code=exit_code,

@@ -16,6 +16,7 @@ from nipoppy_pipeline_tools.catalog import CHECK_CATALOG, SAFETY_CHECK_IDS
 from nipoppy_pipeline_tools.cli import main
 from nipoppy_pipeline_tools.config import ChecksConfig, Setup, SlurmResources
 from nipoppy_pipeline_tools.findings import Tier, TierResult, TierStatus
+from nipoppy_pipeline_tools.nipoppy_cli import executable, init_study
 from nipoppy_pipeline_tools.tiers import end_to_end as e2e
 from nipoppy_pipeline_tools.tiers.base import CheckContext
 from nipoppy_pipeline_tools.tiers.end_to_end import checks as e2e_checks
@@ -446,6 +447,46 @@ def test_run_logged_strips_line_padding(tmp_path):
     assert result.exit_code == 0
     assert log.read_bytes() == b"a\nb\nc"
     assert not log.with_name("step.log.partial").exists()
+
+
+def test_run_logged_copies_changed_nipoppy_logs(tmp_path):
+    logs = tmp_path / "study" / "logs"
+    (logs / "old").mkdir(parents=True)
+    (logs / "old" / "unchanged.log").write_text("before\n")
+    (logs / "old" / "appended.log").write_text("before\n")
+    script = (
+        "import pathlib, sys; logs = pathlib.Path(sys.argv[1]);"
+        "(logs / 'process').mkdir();"
+        "(logs / 'process' / 'new.log').write_text('new');"
+        "open(logs / 'old' / 'appended.log', 'a').write('after')"
+    )
+    log = tmp_path / "out" / "default.log"
+    e2e_run.run_logged([sys.executable, "-c", script, str(logs)], log, 60, logs)
+    copies = tmp_path / "out" / "nipoppy-default"
+    assert sorted(p.relative_to(copies).as_posix() for p in copies.rglob("*.log")) == [
+        "old/appended.log",
+        "process/new.log",
+    ]
+    assert (copies / "old" / "appended.log").read_text() == "before\nafter"
+
+
+def test_run_logged_notes_missing_nipoppy_logs(tmp_path):
+    log = tmp_path / "default.log"
+    e2e_run.run_logged([sys.executable, "-c", "pass"], log, 60, tmp_path / "logs")
+    missing = f"{e2e_run.MISSING_NIPOPPY_LOGS} {tmp_path / 'logs'}\n"
+    assert log.read_text() == missing
+    assert not (tmp_path / "nipoppy-default").exists()
+
+
+def test_nipoppy_writes_its_logs_where_they_are_copied_from(tmp_path):
+    """Fails if Nipoppy moves its log files away from nipoppy_log_dir."""
+    study = tmp_path / "study"
+    init_study(study)
+    log = tmp_path / "out" / "track.log"
+    args = [executable("nipoppy"), "track-curation", "--dataset", str(study)]
+    result = e2e_run.run_logged(args, log, 300, e2e_run.nipoppy_log_dir(study))
+    assert result.exit_code == 0, log.read_text()
+    assert list((tmp_path / "out" / "nipoppy-track").rglob("*.log"))
 
 
 def test_read_only_dataset_is_not_modified(tmp_path, repo, fake_root):
