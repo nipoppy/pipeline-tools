@@ -48,6 +48,10 @@ if [[ -r $PC_LIB/cluster.conf ]]; then
     source "$PC_LIB/cluster.conf"
 fi
 
+# Resolved, because paths given to the container must be real: /project/<group>
+# is a symlink that doesn't exist inside the container.
+CACHE_ROOT=$(readlink -m -- "$CACHE_ROOT")
+JOBS_ROOT=$(readlink -m -- "$JOBS_ROOT")
 # On the cluster, the job sees the caches where they are.
 MOUNT_ROOT=$CACHE_ROOT
 CACHE_USER=$(id -un)

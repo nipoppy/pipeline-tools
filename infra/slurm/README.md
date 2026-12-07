@@ -146,6 +146,6 @@ A dedicated account or group would restore most of the VM's separation.
 
 - The robot node's host name, and that `module` and `MODULES` load there in a forced-command session.
 - That `apptainer pull` of a large image works on the robot node, within its CPU and memory limits.
-- `flock` on the `/project` file system (the cache lock), and Apptainer binds of `/project` paths, which are symlinks.
+- `flock` on the `/project` file system (the cache lock).
 - Unprivileged `--net --network none` with the cluster's Apptainer.
 - That uv's managed Python and PyPI's wheels (numpy, pandas) work on compute nodes. Alliance's Python modules refuse PyPI's manylinux wheels, so the venvs use a uv-managed Python in the install directory instead.

@@ -55,7 +55,7 @@ run_env=(
     "APPTAINERENV_TEMPLATEFLOW_AUTOUPDATE=0"
     "PIPELINE_TOOLS_CACHE_FETCH=$PC_LIB/cache-fetch.sh --lookup-only"
     "PIPELINE_TOOLS_E2E_INPUTS=$job/inputs.json"
-    "PIPELINE_TOOLS_MOUNT_ROOT=$CACHE_ROOT"
+    "PIPELINE_TOOLS_MOUNT_ROOT=$MOUNT_ROOT"
 )
 config_args=()
 [[ -d $job/input/config ]] && config_args=(--config-dir "$job/input/config")
