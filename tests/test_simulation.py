@@ -18,7 +18,6 @@ from nipoppy_pipeline_tools.tiers.simulation import registry
 from nipoppy_pipeline_tools.tiers.simulation.diff import (
     diff_commands,
     normalize_command,
-    parse_flags,
 )
 
 DATA = Path(__file__).parent / "data" / "simulation"
@@ -141,10 +140,12 @@ class TestCommandDiff:
         assert finding.severity == Severity.INFO and not finding.blocking
         assert result.extras["reference_path"] == "pipelines/processing/tool-0.9.0"
         diff = result.extras["command_diff"]["default"].split("\n")
-        assert "~ --nprocs: 2 -> 4" in diff
-        assert f"+ --license {LICENSE}" in diff
+        assert diff[:2] == ["--- a/pipeline", "+++ b/pipeline"]
+        assert "-2" in diff and "+4" in diff
+        assert "+--license" in diff and f"+{LICENSE}" in diff
         # Paths that differ only by study and version aren't reported.
-        assert not any("<study>" in line for line in diff if "license" not in line)
+        changed = [line for line in diff[2:] if line[:1] in "+-"]
+        assert not any("<study>" in line for line in changed)
         assert "1 of 1 step" in finding.message
         # The reference's commands don't replace the bundle's.
         assert "--nprocs 4" in result.extras["rendered_commands"]["default"]
@@ -413,26 +414,46 @@ class TestRegistry:
 
 
 class TestDiff:
-    def test_parse_flags(self):
-        flags = parse_flags("tool in out --a 1 --b --c=x -v --d 1 2 --b y")
-        assert flags == {
-            "#0": ["tool"],
-            "#1": ["in"],
-            "#2": ["out"],
-            "--a": ["1"],
-            "--b": ["", "y"],
-            "--c": ["x"],
-            "-v": [""],
-            "--d": ["1 2"],
-        }
-
     def test_diff_commands(self):
-        lines = diff_commands("tool --a 2 --new", "tool --a 1 --old x")
-        assert lines == ["~ --a: 1 -> 2", "+ --new", "- --old x"]
-        assert diff_commands("tool --b 1 --b 2", "tool --b 2 --b 1") == []
-        assert diff_commands("tool --b 1 --b 3", "tool --b 2 --b 1") == [
-            "+ --b 3",
-            "- --b 2",
+        diff = diff_commands("tool --a 2 --new", "tool --a 1 --old x", "pipeline")
+        assert diff == [
+            "--- a/pipeline",
+            "+++ b/pipeline",
+            "@@ -1,5 +1,4 @@",
+            " tool",
+            " --a",
+            "-1",
+            "---old",
+            "-x",
+            "+2",
+            "+--new",
+        ]
+        assert diff_commands("tool --b 1", "tool --b 1", "pipeline") == []
+
+    def test_diff_commands_shows_every_token(self):
+        # Repeated flags are kept, not merged.
+        assert diff_commands("tool --verbose --verbose", "tool -vv", "p", 0) == [
+            "--- a/p",
+            "+++ b/p",
+            "@@ -2 +2,2 @@",
+            "--vv",
+            "+--verbose",
+            "+--verbose",
+        ]
+        # Reordering is a change.
+        assert diff_commands("tool --b 1 --b 2", "tool --b 2 --b 1", "p", 0)[2:] == [
+            "@@ -2,0 +3,2 @@",
+            "+1",
+            "+--b",
+            "@@ -4,2 +5,0 @@",
+            "---b",
+            "-1",
+        ]
+        # A token with a space stays one quoted token.
+        assert diff_commands("tool 'a b'", "tool a b", "p", 0)[3:] == [
+            "-a",
+            "-b",
+            "+'a b'",
         ]
 
     def test_normalize_command(self):

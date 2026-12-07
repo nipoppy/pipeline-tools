@@ -45,6 +45,7 @@ SIMULATION_DIRNAME = "simulation"
 CACHE_SIZE = 8
 # Most diff lines shown in the command-diff finding message.
 MAX_DIFF_LINES = 10
+COMMAND_PARTS = {"container_command": "container", "tool_command": "pipeline"}
 
 _cache: OrderedDict[tuple, SimulationResult | MissingDependencyError] = OrderedDict()
 # Kept alive until exit, when they are removed.
@@ -196,7 +197,7 @@ def check_command_diff(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
 
 
 def command_diffs(result: SimulationResult, reference: SimulationResult) -> dict:
-    """Return a per-step flag diff of ``result`` against ``reference``.
+    """Return a per-step token diff of ``result`` against ``reference``.
 
     Steps only in one of them are reported as added or removed. Steps that
     failed to simulate in either are reported as not compared.
@@ -212,10 +213,11 @@ def command_diffs(result: SimulationResult, reference: SimulationResult) -> dict
             diffs[name] = "not compared: the step failed to simulate"
         else:
             lines = []
-            for part in ("container_command", "tool_command"):
+            for part, label in COMMAND_PARTS.items():
                 lines += diff_commands(
                     _normalized(result, getattr(new, part)),
                     _normalized(reference, getattr(old, part)),
+                    label,
                 )
             diffs[name] = "\n".join(lines) or "no changes"
     return diffs
