@@ -440,8 +440,9 @@ class TestLogPlaceholders:
 
 
 class TestRuntime:
-    def test_over_hpc_time_warns(self, tmp_path, repo, fake_root):
-        bundle = make_bundle(repo, hpc_time="0:00:00")
+    def test_over_hpc_time_warns(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv("FAKE_SLEEP", "1.5")
+        bundle = make_bundle(repo, hpc_time="0:01")
         ctx = make_ctx(tmp_path, bundle)
         result = run_tier(Tier.END_TO_END, bundle, ctx)
         [finding] = by_id(result, "end-to-end/runtime")
@@ -648,6 +649,86 @@ class TestPrefetchedInputs:
         assert "inputs file" in result.skipped_reason
 
 
+def write_steps(bundle_dir: Path, steps: list[dict], hpc_files: dict) -> None:
+    """Give the bundle ``steps`` and write each HPC config in ``hpc_files``."""
+    config = json.loads((bundle_dir / "config.json").read_text())
+    command = {k: v for k, v in config["STEPS"][0].items() if k.endswith("_FILE")}
+    config["STEPS"] = [
+        {**{k: v for k, v in command.items() if k != "HPC_CONFIG_FILE"}, **step}
+        for step in steps
+    ]
+    (bundle_dir / "config.json").write_text(json.dumps(config))
+    for name, content in hpc_files.items():
+        (bundle_dir / name).write_text(json.dumps(content))
+
+
+FALLBACK = SlurmResources(mem="64G", cpus=8, time="12:00:00")
+
+
+class TestJobResources:
+    def test_exactly_hpc_json(self, repo):
+        bundle = make_bundle(repo)
+        (bundle.path / "hpc.json").write_text(
+            json.dumps({"TIME": "1:00:00", "CORES": "4", "MEMORY": "32G"})
+        )
+        slurm, source = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert (slurm.mem_mb, slurm.cpus, slurm.time_minutes) == (32768, 4, 60)
+        assert set(source.values()) == {"hpc.json"}
+
+    def test_steps_run_in_turn(self, repo):
+        bundle = make_bundle(repo)
+        write_steps(
+            bundle.path,
+            [
+                {"NAME": "a", "HPC_CONFIG_FILE": "a.json"},
+                {"NAME": "b", "HPC_CONFIG_FILE": "b.json"},
+            ],
+            {
+                "a.json": {"TIME": "1:00:00", "CORES": "2", "MEMORY": "48G"},
+                "b.json": {"TIME": "30", "CORES": 6, "MEMORY": "16000M"},
+            },
+        )
+        slurm, _ = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert (slurm.mem_mb, slurm.cpus, slurm.time_minutes) == (49152, 6, 90)
+        slurm, _ = e2e_inputs.job_resources(bundle.path, ["b"], FALLBACK)
+        assert (slurm.mem_mb, slurm.cpus, slurm.time_minutes) == (16000, 6, 30)
+
+    @pytest.mark.parametrize(
+        "hpc",
+        [
+            {"TIME": "[[TIME]]", "CORES": "", "MEMORY": "lots"},
+            {"ACCOUNT": "[[HPC_ACCOUNT_NAME]]"},
+            "not an object",
+        ],
+    )
+    def test_unusable_values_fall_back(self, repo, hpc):
+        bundle = make_bundle(repo)
+        (bundle.path / "hpc.json").write_text(json.dumps(hpc))
+        slurm, source = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert (slurm.mem_mb, slurm.cpus, slurm.time_minutes) == (65536, 8, 720)
+        assert set(source.values()) == {"setup.yml"}
+
+    @pytest.mark.parametrize("hpc_file", [None, "missing.json", "../hpc.json"])
+    def test_no_usable_hpc_config(self, repo, hpc_file):
+        bundle = make_bundle(repo)
+        write_steps(bundle.path, [{"HPC_CONFIG_FILE": hpc_file}], {})
+        (bundle.path.parent / "hpc.json").write_text(json.dumps({"TIME": "5"}))
+        slurm, source = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert slurm.time_minutes == 720
+        assert source["time"] == "setup.yml"
+
+    def test_mixed_sources(self, repo):
+        bundle = make_bundle(repo)
+        write_steps(
+            bundle.path,
+            [{"NAME": "a", "HPC_CONFIG_FILE": "a.json"}, {"NAME": "b"}],
+            {"a.json": {"TIME": "60"}},
+        )
+        slurm, source = e2e_inputs.job_resources(bundle.path, None, FALLBACK)
+        assert slurm.time_minutes == 60 + 720
+        assert source["time"] == "hpc.json, setup.yml"
+
+
 class TestInputsFile:
     def test_entries_and_totals(self, tmp_path, repo, monkeypatch):
         bundle = make_bundle(repo)
@@ -657,7 +738,13 @@ class TestInputsFile:
         assert entry["image_digest"] == DIGEST
         assert entry["image"] == ["image", f"docker://{DIGEST}"]
         assert entry["dataset"] == ["openneuro", "ds000001", "1.0.0", "01", "01"]
-        assert entry["slurm"] == {"mem_mb": 32768, "cpus": 8, "time_minutes": 120}
+        # TIME from hpc.json wins; memory from e2e.slurm, CPUs from e2e_defaults.
+        assert entry["slurm"] == {"mem_mb": 32768, "cpus": 8, "time_minutes": 60}
+        assert entry["slurm_source"] == {
+            "mem": "setup.yml",
+            "cpus": "setup.yml",
+            "time": "hpc.json",
+        }
         assert data["slurm"] == entry["slurm"]
         assert data["skipped"] == {}
 

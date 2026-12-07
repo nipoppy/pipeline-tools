@@ -27,14 +27,14 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 | --- | --- | --- | --- |
 | `stage --pipeline-tools SPEC --timeout-minutes N -- PIPELINE` | tar with `repo/` and optionally `config/` | the job id | Validates the arguments as `submit.sh` does and unpacks the tar (at most `MAX_INPUT_MB`) into a new job directory. Deletes job directories older than `JOB_MAX_AGE_DAYS` |
 | `prefetch JOB` | | | Runs `prefetch.sh` (progress on stderr) |
-| `submit JOB` | | the Slurm job id | Submits `job.sh` with the resources from `setup.yml`, capped |
+| `submit JOB` | | the Slurm job id | Submits `job.sh` with the resources from the steps' `hpc.json`, else `setup.yml`, capped |
 | `status JOB` | | one line | `staged`, `prefetched`, `active <Slurm state>`, `done <exit code>` or `ended <Slurm state>` (the job ended without writing an exit code, e.g. `TIMEOUT`) |
 | `status none` | | `none` | Connection check (heartbeat) |
 | `log JOB OFFSET` | | the job's output | `out/slurm.log` from byte `OFFSET` on, at most 1 MB per call |
 | `cancel JOB` | | | `scancel` if submitted, else deletes the job directory |
 | `results JOB` | | tar of the job's `out/` | Keeps the job directory, with the full Nipoppy study under `work/`, for `JOB_MAX_AGE_DAYS` (default 30) |
 
-`JOB` must match `job.` plus 10 letters or digits, and be a directory that `stage` made. The wrapper never runs a command or script that the VM sends. The job script is the wrapper's own `job.sh`, and its arguments are validated values. The Slurm resources come from the `e2e-inputs` output (`setup.yml`), as whole numbers. They are cut to `MAX_MEM_MB`, `MAX_CPUS`, `MAX_TIME_MINUTES` and to the job's `--timeout-minutes`. Each action is logged with the caller's address and exit code in `wrapper.log`, next to the jobs directory.
+`JOB` must match `job.` plus 10 letters or digits, and be a directory that `stage` made. The wrapper never runs a command or script that the VM sends. The job script is the wrapper's own `job.sh`, and its arguments are validated values. The Slurm resources come from the `e2e-inputs` output, as whole numbers: exactly the steps' `hpc.json`, with `setup.yml` for what it doesn't set. `prefetch` logs them and where they came from. They are cut to `MAX_MEM_MB`, `MAX_CPUS`, `MAX_TIME_MINUTES` and to the job's `--timeout-minutes`. Each action is logged with the caller's address and exit code in `wrapper.log`, next to the jobs directory.
 
 ## Job directory
 

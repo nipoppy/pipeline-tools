@@ -20,6 +20,7 @@ from nipoppy_pipeline_tools.bundle import Bundle, relative_path
 from nipoppy_pipeline_tools.config import EndToEndSetup, SlurmResources
 from nipoppy_pipeline_tools.findings import Tier
 from nipoppy_pipeline_tools.tiers.base import CheckContext, SkipCheck, SkipTier
+from nipoppy_pipeline_tools.tiers.end_to_end import hpc
 from nipoppy_pipeline_tools.tiers.simulation import registry
 from nipoppy_pipeline_tools.tiers.simulation.checks import container_uri
 
@@ -32,13 +33,15 @@ class BundleInputs:
     """What one bundle's end-to-end run needs.
 
     ``image`` and ``dataset`` are the arguments of the cache-fetch command.
-    ``slurm`` holds the job's resources, with the defaults filled in.
+    ``slurm`` holds the job's resources, and ``slurm_source`` where each one
+    comes from: "hpc.json", "setup.yml" or both.
     """
 
     image_digest: str
     image: list[str]
     dataset: list[str]
     slurm: SlurmResources
+    slurm_source: dict[str, str]
 
     def to_json(self) -> dict[str, Any]:
         """Return the entry of this bundle in the inputs file."""
@@ -128,8 +131,44 @@ def bundle_inputs(bundle: Bundle, ctx: CheckContext) -> BundleInputs:
     setup = setup_for(bundle, ctx)
     digest = image_digest(bundle, ctx)
     image, dataset = fetch_args(setup, digest)
-    defaults = ctx.config.setup.e2e_defaults.slurm
-    return BundleInputs(digest, image, dataset, setup.slurm.merged_over(defaults))
+    fallback = setup.slurm.merged_over(ctx.config.setup.e2e_defaults.slurm)
+    slurm, source = job_resources(bundle.path, setup.steps, fallback)
+    return BundleInputs(digest, image, dataset, slurm, source)
+
+
+def job_resources(
+    bundle_dir: Path, steps: list[str] | None, fallback: SlurmResources
+) -> tuple[SlurmResources, dict[str, str]]:
+    """Return the Slurm resources of a job running ``steps`` of ``bundle_dir``.
+
+    Each step's HPC config gives its resources, with ``fallback`` filling the
+    fields it doesn't set. The job gets the largest memory and CPU count and the
+    sum of the times. Also returns, per field, where the values came from:
+    "hpc.json", "setup.yml" or "hpc.json, setup.yml". Without steps, the job gets
+    ``fallback``.
+    """
+    per_step = hpc.step_resources(bundle_dir)
+    names = steps if steps is not None else list(per_step)
+    configs = [per_step.get(name, SlurmResources()) for name in names]
+    if not configs:
+        return fallback, dict.fromkeys(("mem", "cpus", "time"), "setup.yml")
+    filled = [config.merged_over(fallback) for config in configs]
+    source = {
+        field: _source([getattr(config, field) is not None for config in configs])
+        for field in ("mem", "cpus", "time")
+    }
+    largest_mem = max(filled, key=lambda r: r.mem_mb)
+    minutes = sum(r.time_minutes for r in filled)
+    slurm = SlurmResources(
+        mem=largest_mem.mem, cpus=max(r.cpus for r in filled), time=str(minutes)
+    )
+    return slurm, source
+
+
+def _source(from_hpc: list[bool]) -> str:
+    if all(from_hpc):
+        return "hpc.json"
+    return "hpc.json, setup.yml" if any(from_hpc) else "setup.yml"
 
 
 def inputs_file(bundles: list[Bundle], ctx: CheckContext) -> dict[str, Any]:

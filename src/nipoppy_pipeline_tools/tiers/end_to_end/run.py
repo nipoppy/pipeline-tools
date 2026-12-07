@@ -31,6 +31,7 @@ from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
 from nipoppy_pipeline_tools.config import (
     E2E_MOUNT_ROOT,
     EndToEndSetup,
+    SlurmResources,
     parse_hpc_time,
 )
 from nipoppy_pipeline_tools.nipoppy_cli import (
@@ -40,6 +41,7 @@ from nipoppy_pipeline_tools.nipoppy_cli import (
     install_pipeline,
     nipoppy_env,
 )
+from nipoppy_pipeline_tools.tiers.end_to_end import hpc
 from nipoppy_pipeline_tools.tiers.simulation.study import (
     describe,
     quiet_nipoppy,
@@ -417,6 +419,7 @@ def read_steps(
 ) -> dict[str, StepInfo]:
     """Return info on every step of the installed bundle that has a command."""
     infos = {}
+    hpc_configs = hpc.step_resources(bundle_dir)
     for step in _runner(study_root, bundle).pipeline_config.STEPS:
         if step.DESCRIPTOR_FILE is None and step.INVOCATION_FILE is None:
             continue
@@ -429,9 +432,8 @@ def read_steps(
                 session_id=setup.session_id or "*",
             )
             info.tracker_paths = [str(p) for p in tracker["PATHS"]]
-        if step.HPC_CONFIG_FILE is not None:
-            hpc = load_json(bundle_dir / step.HPC_CONFIG_FILE, allow_json5=True)
-            info.hpc_time_seconds = parse_hpc_time(hpc.get("TIME"))
+        hpc_time = hpc_configs.get(step.NAME, SlurmResources()).time
+        info.hpc_time_seconds = parse_hpc_time(hpc_time) if hpc_time else None
         infos[step.NAME] = info
     return infos
 

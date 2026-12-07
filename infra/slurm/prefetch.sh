@@ -5,7 +5,7 @@
 # wrapper.sh.
 #
 # Writes JOB_DIR/venv, JOB_DIR/inputs.json and JOB_DIR/resources ("MEM_MB CPUS
-# TIME_MINUTES" of the Slurm job, as asked for by setup.yml).
+# TIME_MINUTES" of the Slurm job, from the steps' hpc.json, else setup.yml).
 #
 # Usage: prefetch.sh JOB_DIR
 set -euo pipefail
@@ -55,7 +55,16 @@ read_inputs '
 import json, sys
 data = json.load(open(sys.argv[1]))
 slurm = data["slurm"]
-print(int(slurm["mem_mb"]), int(slurm["cpus"]), int(slurm["time_minutes"]))
+mem, cpus, minutes = int(slurm["mem_mb"]), int(slurm["cpus"]), int(slurm["time_minutes"])
+for entry in data["pipelines"].values():
+    source = entry.get("slurm_source", {})
+    mem_from, cpus_from, time_from = (source.get(k) for k in ("mem", "cpus", "time"))
+    print(
+        f"requested: {mem} MB from {mem_from}, {cpus} CPUs from {cpus_from}, "
+        f"{minutes} minutes from {time_from}",
+        file=sys.stderr,
+    )
+print(mem, cpus, minutes)
 ' >"$job/resources"
 
 mapfile -t requests < <(read_inputs '

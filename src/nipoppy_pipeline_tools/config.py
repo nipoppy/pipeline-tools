@@ -177,7 +177,9 @@ def parse_hpc_time(value: Any) -> float | None:
 class SlurmResources(_Model):
     """Slurm resources of an end-to-end job on a cluster.
 
-    Unset fields take the value from ``e2e_defaults.slurm``.
+    The job takes its resources from the steps' HPC configs. These fields are
+    used for what the HPC configs don't set. Unset fields take the value from
+    ``e2e_defaults.slurm``.
     """
 
     mem: str | None = Field(
@@ -262,7 +264,8 @@ class EndToEndSetup(_Model):
     )
     slurm: SlurmResources = Field(
         default_factory=SlurmResources,
-        description="Resources of the job when the tier runs on a Slurm cluster.",
+        description="Resources of the job on a Slurm cluster, for what the steps' "
+        "HPC configs don't set.",
     )
 
 
@@ -318,7 +321,8 @@ class EndToEndDefaults(_Model):
     timeout_minutes: PositiveInt = 720
     slurm: SlurmResources = Field(
         default_factory=lambda: SlurmResources(mem="64G", cpus=8, time="12:00:00"),
-        description="Resources of the job when the tier runs on a Slurm cluster.",
+        description="Resources of the job on a Slurm cluster, for what the steps' "
+        "HPC configs and e2e.slurm don't set.",
     )
 
 
