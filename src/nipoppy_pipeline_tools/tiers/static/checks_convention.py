@@ -27,6 +27,8 @@ LEGACY_PLACEHOLDERS = ("[[NIPOPPY_CONTAINER_COMMAND]]", "[[NIPOPPY_FPATH_CONTAIN
 SCRIPT_COMMAND = re.compile(r"\S*python[0-9.]*\s+\[SCRIPT_PATH\]")
 # A path in the pipeline store, up to the next space or quote.
 STORE_PATH = re.compile(re.escape(DPATH_PIPELINES) + r"[^\s\"']*")
+# The --bind flag on its own or with =value, not e.g. --binding.
+BIND_FLAG = re.compile(r"--bind(?![\w-])")
 # Files a bundle may have without config.json referring to them.
 DOCUMENTATION_FILES = frozenset({"zenodo.json", "README.md", "CHANGELOG.md"})
 
@@ -112,7 +114,8 @@ def check_no_custom_nipoppy(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
 @register_check("static/convention/no-bind-flag")
 def check_no_bind_flag(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report ``--bind`` in ``config.json``."""
-    if "--bind" not in (bundle.path / CONFIG_FILENAME).read_text():
+    load_config(bundle)  # SkipCheck if it can't be loaded
+    if not BIND_FLAG.search((bundle.path / CONFIG_FILENAME).read_text()):
         return []
     return [
         Finding(

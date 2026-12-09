@@ -276,6 +276,23 @@ class TestConventionChecks:
         )
         assert run(static_convention.check_no_bind_flag, bundle, tmp_path)
 
+    @pytest.mark.parametrize("arg", ["--bind=/data", "--bind"])
+    def test_no_bind_flag_forms(self, tmp_path, arg):
+        bundle = make_bundle(tmp_path, config={"CONTAINER_CONFIG": {"ARGS": [arg]}})
+        assert run(static_convention.check_no_bind_flag, bundle, tmp_path)
+
+    def test_no_bind_flag_ignores_longer_flags(self, tmp_path):
+        bundle = make_bundle(
+            tmp_path, config={"CONTAINER_CONFIG": {"ARGS": ["--binding-mode"]}}
+        )
+        assert run(static_convention.check_no_bind_flag, bundle, tmp_path) == []
+
+    def test_no_bind_flag_without_config_skips(self, tmp_path):
+        bundle = make_bundle(tmp_path)
+        (bundle.path / "config.json").unlink()
+        with pytest.raises(SkipCheck):
+            static_convention.check_no_bind_flag(bundle, None)
+
     @pytest.mark.parametrize(
         "steps,count",
         [
