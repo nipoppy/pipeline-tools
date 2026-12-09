@@ -195,7 +195,7 @@ def _pipeline_summaries(report: Report) -> list[str]:
         for result in bundle.tiers.values():
             diff = result.extras.get("command_diff")
             if diff:
-                parts.append(_diff_part(diff))
+                parts.append(_diff_part(diff, result.extras.get("reference_path")))
             if result.extras.get("steps"):
                 parts.append(_steps_part(result.extras))
         if parts:
@@ -203,9 +203,10 @@ def _pipeline_summaries(report: Report) -> list[str]:
     return blocks
 
 
-def _diff_part(diff: dict[str, str]) -> str:
+def _diff_part(diff: dict[str, str], reference: str | None) -> str:
     body = "\n".join(f"# {step}\n{text}" for step, text in diff.items())
-    return "Command diff:\n\n" + _fence(body, "diff")
+    against = f" against `{_cell(reference)}`" if reference else ""
+    return f"Command diff{against}:\n\n" + _fence(body, "diff")
 
 
 def _steps_part(extras: dict[str, Any]) -> str:

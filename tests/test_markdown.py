@@ -129,7 +129,10 @@ class TestRenderMarkdown:
             simulation=tier_result(
                 Tier.SIMULATION,
                 TierStatus.PASSED,
-                extras={"command_diff": {"run": "+--flag\n~--x ```"}},
+                extras={
+                    "reference_path": "pipelines/processing/tool-0.9.0",
+                    "command_diff": {"run": "+--flag\n~--x ```"},
+                },
             ),
             **{
                 "end-to-end": tier_result(
@@ -146,6 +149,7 @@ class TestRenderMarkdown:
         assert "<details>" not in text
         assert "### Report summary" in text
         assert text.count(f"#### `{BUNDLE}`") == 1
+        assert "Command diff against `pipelines/processing/tool-0.9.0`:" in text
         assert "+--flag" in text
         assert "````diff" in text  # fence longer than the backticks inside
         assert "| `run` | 0 | 12.5 | - |" in text
