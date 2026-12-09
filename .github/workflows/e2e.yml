@@ -93,7 +93,6 @@ jobs:
           read -r -a pipelines <<<"$(tr '\n' ' ' <<<"$PIPELINES")"
           [[ ${#pipelines[@]} -gt 0 ]] || fail "no pipelines given"
           for b in "${pipelines[@]}"; do
-            [[ $b =~ ^zenodo:[0-9]+$ ]] && continue
             [[ $b =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$b/ != */../* && /$b/ != */./* && $b != *//* ]] ||
               fail "invalid pipeline path: $b"
           done
@@ -190,6 +189,7 @@ jobs:
           VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
         run: |
           set -euo pipefail
+          # Same repository as the runner installs from (PIPELINE_TOOLS_GIT_URL).
           if [[ $VERSION =~ ^[0-9a-f]{40}$ ]]; then
             python -m pip install "nipoppy-pipeline-tools @ git+https://github.com/nipoppy/pipeline-tools@$VERSION"
           else
