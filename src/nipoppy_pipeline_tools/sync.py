@@ -8,7 +8,8 @@ of raw files; Zenodo is never called. For ``zenodo_ids.json`` this:
 - applies a newer latest version of a concept to its bundle and updates
   ``record_id``, unless the newer version is a different pipeline type, name or
   version (each pipeline version is its own concept, so that is only reported);
-- reports concepts that are removed from, or missing in, the mirror;
+- reports concepts that are removed from, or missing in, the mirror, and
+  recorded versions the mirror doesn't have yet (just published);
 - reports bundles whose files differ from their recorded version.
 """
 
@@ -99,6 +100,7 @@ class SyncResult:
     updated: list[str] = field(default_factory=list)
     added: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
+    not_mirrored: list[str] = field(default_factory=list)
     other_pipeline: list[str] = field(default_factory=list)
     unpublished: list[str] = field(default_factory=list)
     unlinked: list[str] = field(default_factory=list)
@@ -115,6 +117,7 @@ class SyncResult:
             ("Updated to a newer Zenodo version", self.updated),
             ("Added to zenodo_ids.json (published by maintainers)", self.added),
             ("Removed from or missing in the mirror (nothing changed)", self.removed),
+            ("Not in the mirror yet (nothing changed)", self.not_mirrored),
             (
                 "Newer version is a different pipeline (nothing changed)",
                 self.other_pipeline,
@@ -208,6 +211,11 @@ def pull_from_mirror(
             result.removed.append(
                 f"{label}: latest version {entry.latest_record_id} was removed"
             )
+        elif recorded.record_id not in entry.record_ids:
+            # Published after the mirror last synced: don't roll it back.
+            result.not_mirrored.append(
+                f"{label}: version {recorded.record_id} not in the mirror yet"
+            )
         elif _is_newer(entry, recorded.record_id):
             if not _same_pipeline(bundle_dir, entry):
                 pipeline_type, name, version = _pipeline(entry)
@@ -300,11 +308,11 @@ def _matching_version(
 
 
 def _is_newer(entry: IndexEntry, record_id: str) -> bool:
-    """Whether the latest version is newer than ``record_id``."""
+    """Whether the latest version is newer than ``record_id``, one of the versions."""
     if entry.latest_record_id == record_id:
         return False
     ids = entry.record_ids
-    if record_id in ids and entry.latest_record_id in ids:
+    if entry.latest_record_id in ids:
         return ids.index(record_id) < ids.index(entry.latest_record_id)
     return True
 

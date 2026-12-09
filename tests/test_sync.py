@@ -143,6 +143,20 @@ class TestNewerVersion:
         assert ZenodoIds.read(repo / "zenodo_ids.json").concepts["c1"].record_id == "11"
 
 
+class TestNotMirroredYet:
+    def test_recorded_version_not_rolled_back(self, tmp_path, mirror):
+        # Just published as 11; the mirror still only knows 10.
+        _add_record(mirror, "c1", "10", V1)
+        _write_index(mirror, [{"concept": "c1", "latest": "10", "files": V1}])
+        repo = _repo(tmp_path, V2, {"c1": {"path": PATH, "record_id": "11"}})
+        before = (repo / "zenodo_ids.json").read_text()
+        summary = _sync(repo, mirror)
+        assert "## Not in the mirror yet" in summary
+        assert "version 11 not in the mirror yet" in summary
+        assert (repo / PATH / "b.json").read_text() == "two"
+        assert (repo / "zenodo_ids.json").read_text() == before
+
+
 class TestOtherPipeline:
     def test_newer_version_of_another_pipeline_version_not_applied(
         self, tmp_path, mirror
