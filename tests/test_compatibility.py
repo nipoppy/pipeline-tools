@@ -6,7 +6,9 @@ import warnings
 from pathlib import Path
 
 import pytest
+import yaml
 from helpers import DATA
+from packaging.version import Version
 
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
@@ -129,7 +131,11 @@ class TestDeprecatedFields:
         ]
 
     def test_shipped_rules_are_valid(self):
-        compat_checks.load_rules()
+        # A misspelled "rules" key would load as no rules at all.
+        data = yaml.safe_load(compat_checks.RULES_PATH.read_text())
+        assert set(data) == {"rules"}
+        for rule in compat_checks.load_rules():
+            Version(rule.removed_in)
 
     def test_no_hit(self, tmp_path, monkeypatch):
         rule = dict(kind="config_field", name="GONE", removed_in="1.0", message="m")

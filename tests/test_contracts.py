@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from helpers import git
 from pydantic import ValidationError
 
 from nipoppy_pipeline_tools.bundle import (
@@ -605,12 +606,17 @@ class TestCli:
         )
 
     def test_cli_report_has_git_fields_and_work_dir(self, bundle, tmp_path, registry):
+        git(tmp_path, "init", "-q")
+        git(tmp_path, "add", ".")
+        git(tmp_path, "commit", "-q", "-m", "init")
+        (tmp_path / ".git" / "info" / "exclude").write_text("report.json\nwork/\n")
         report = tmp_path / "report.json"
         work = tmp_path / "work"
         result = invoke("--repo-root", tmp_path, "--work-dir", work, "--report", report)
         assert result.exit_code == 0, result.output
         loaded = Report.read_json(report)
-        assert loaded.git_dirty is None or isinstance(loaded.git_dirty, bool)
+        assert loaded.git_commit == git(tmp_path, "rev-parse", "HEAD").strip()
+        assert loaded.git_dirty is False
         # One pipeline uses the work directory itself.
         assert work.is_dir() and list(work.iterdir()) == []
 
