@@ -6,6 +6,7 @@ import warnings
 from pathlib import Path
 
 import pytest
+from helpers import DATA
 
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
@@ -16,7 +17,7 @@ from nipoppy_pipeline_tools.tiers.base import REGISTRY, CheckContext
 from nipoppy_pipeline_tools.tiers.compatibility import checks as compat_checks
 from nipoppy_pipeline_tools.tiers.runner import run_tier
 
-DATA = Path(__file__).parent / "data" / "simulation" / "tool-1.0.0"
+TOOL_DATA = DATA / "tool-1.0.0"
 
 COMPAT_IDS = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == Tier.COMPATIBILITY}
 
@@ -24,7 +25,7 @@ COMPAT_IDS = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == Tier.COMPATIBI
 def make_bundle(tmp_path: Path, name: str = "tool-1.0.0", extra_files=()) -> Bundle:
     path = tmp_path / "pipelines" / "processing" / name
     path.mkdir(parents=True)
-    for source in DATA.iterdir():
+    for source in TOOL_DATA.iterdir():
         (path / source.name).write_bytes(source.read_bytes())
     for extra in extra_files:
         (path / extra).write_text("{}")

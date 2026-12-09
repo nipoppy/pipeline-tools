@@ -1,12 +1,12 @@
 """Tests for the publication tier and the publish command, with Zenodo mocked."""
 
 import json
-import subprocess
 from pathlib import Path
 
 import httpx
 import pytest
 from click.testing import CliRunner
+from helpers import TOOL_PATH, git
 from nipoppy.zenodo_api import ZenodoAPIError
 
 from nipoppy_pipeline_tools import checking, cli, zenodo
@@ -27,36 +27,27 @@ from nipoppy_pipeline_tools.tiers.base import REGISTRY, CheckContext
 from nipoppy_pipeline_tools.tiers.publication import checks as pub_checks
 from nipoppy_pipeline_tools.tiers.runner import run_tier
 
-BUNDLE_PATH = "pipelines/processing/tool-1.0.0"
 PUBLICATION_IDS = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == Tier.PUBLICATION}
-
-
-def vcs(repo, *args):
-    subprocess.run(
-        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
-        check=True,
-        capture_output=True,
-    )
 
 
 @pytest.fixture
 def repo(tmp_path) -> Path:
     root = tmp_path / "repo"
-    bundle = root / BUNDLE_PATH
+    bundle = root / TOOL_PATH
     bundle.mkdir(parents=True)
     (bundle / "config.json").write_text(
         json.dumps({"NAME": "tool", "VERSION": "1.0.0", "PIPELINE_TYPE": "processing"})
     )
     (bundle / "invocation.json").write_text("{}")
-    vcs(root, "init", "-b", "main")
-    vcs(root, "add", ".")
-    vcs(root, "commit", "-m", "init")
+    git(root, "init", "-b", "main")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "init")
     return root
 
 
 @pytest.fixture
 def bundle(repo) -> Bundle:
-    return Bundle.from_dir(repo / BUNDLE_PATH)
+    return Bundle.from_dir(repo / TOOL_PATH)
 
 
 def make_report(bundle: Bundle, statuses=None, files="current") -> Report:
@@ -67,7 +58,7 @@ def make_report(bundle: Bundle, statuses=None, files="current") -> Report:
         tiers_requested=[],
         pipelines=[
             PipelineReport(
-                path=BUNDLE_PATH,
+                path=TOOL_PATH,
                 pipeline_type="processing",
                 pipeline_name="tool",
                 pipeline_version="1.0.0",
@@ -107,7 +98,7 @@ def ids_json(record_id):
     return json.dumps(
         {
             "schema_version": "1.0",
-            "concepts": {"1": {"path": BUNDLE_PATH, "record_id": record_id}},
+            "concepts": {"1": {"path": TOOL_PATH, "record_id": record_id}},
         }
     )
 
@@ -271,23 +262,23 @@ class TestCleanTree:
         assert run(self.check_id, bundle, make_ctx(repo, bundle)) == []
 
     def test_other_branch(self, repo, bundle):
-        vcs(repo, "switch", "-c", "feature")
+        git(repo, "switch", "-c", "feature")
         (finding,) = run(self.check_id, bundle, make_ctx(repo, bundle))
         assert "feature" in finding.message
 
     def test_default_branch_option(self, repo, bundle):
-        vcs(repo, "switch", "-c", "release")
+        git(repo, "switch", "-c", "release")
         ctx = make_ctx(repo, bundle, default_branch="release")
         assert run(self.check_id, bundle, ctx) == []
 
     def test_disabled(self, repo, bundle):
-        vcs(repo, "switch", "-c", "feature")
+        git(repo, "switch", "-c", "feature")
         (bundle.path / "invocation.json").write_text("{}x")
         ctx = make_ctx(repo, bundle, require_clean_tree=False)
         assert run(self.check_id, bundle, ctx) == []
 
     def test_not_a_repo(self, tmp_path):
-        path = tmp_path / "plain" / BUNDLE_PATH
+        path = tmp_path / "plain" / TOOL_PATH
         path.mkdir(parents=True)
         bundle = Bundle.from_dir(path)
         ctx = make_ctx(tmp_path / "plain", bundle)
@@ -345,7 +336,7 @@ def publish(repo, tmp_path, monkeypatch):
             cli.main,
             [
                 "publish",
-                str(repo / BUNDLE_PATH),
+                str(repo / TOOL_PATH),
                 "--repo-root",
                 str(repo),
                 "--zenodo-token-file",
@@ -397,7 +388,7 @@ class TestPublish:
         (call,) = FakeUpload.calls
         assert call["zenodo_id"] == "7"
         assert call["community"] is True
-        assert str(call["pipeline_dir"]).endswith(BUNDLE_PATH)
+        assert str(call["pipeline_dir"]).endswith(TOOL_PATH)
         assert call["password_file"].name == "token"
 
     def test_new_record(self, publish):
@@ -425,21 +416,21 @@ class TestPublish:
         assert FakeUpload.calls == []
 
     def test_refuses_dirty_tree(self, publish, repo):
-        (repo / BUNDLE_PATH / "invocation.json").write_text('{"a": 1}')
+        (repo / TOOL_PATH / "invocation.json").write_text('{"a": 1}')
         result = publish("--yes")
         assert result.exit_code == cli.EXIT_BLOCKING
         assert "publication/clean-tree" in result.output
         assert FakeUpload.calls == []
 
     def test_no_clean_tree_check(self, publish, repo):
-        (repo / BUNDLE_PATH / "invocation.json").write_text('{"a": 1}')
+        (repo / TOOL_PATH / "invocation.json").write_text('{"a": 1}')
         result = publish("--yes", "--no-clean-tree-check")
         assert result.exit_code == 0, result.output
 
     def test_refuses_when_zenodo_unreachable(self, publish, repo, monkeypatch):
         write_ids(repo)
-        vcs(repo, "add", ".")
-        vcs(repo, "commit", "-m", "ids")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "ids")
         monkeypatch.setattr(
             pub_checks, "ZenodoClient", lambda: FakeZenodo(error=ZenodoAPIError("down"))
         )
@@ -453,11 +444,11 @@ class TestPublish:
         (repo / ".nipoppy-pipeline-tools" / "policy.yml").write_text(
             "required_tiers: [static, simulation, end-to-end]\n"
         )
-        vcs(repo, "add", ".")
-        vcs(repo, "commit", "-m", "policy")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "policy")
         assert publish("--yes").exit_code == cli.EXIT_BLOCKING
 
-        bundle = Bundle.from_dir(repo / BUNDLE_PATH)
+        bundle = Bundle.from_dir(repo / TOOL_PATH)
         e2e = make_report(bundle, {Tier.END_TO_END: "passed"})
         path = tmp_path / "e2e.json"
         e2e.write_json(path)
@@ -465,7 +456,7 @@ class TestPublish:
         assert result.exit_code == 0, result.output
 
     def test_end_to_end_report_other_files(self, publish, repo, tmp_path):
-        bundle = Bundle.from_dir(repo / BUNDLE_PATH)
+        bundle = Bundle.from_dir(repo / TOOL_PATH)
         e2e = make_report(bundle, {Tier.END_TO_END: "passed"}, files={"a": "b"})
         path = tmp_path / "e2e.json"
         e2e.write_json(path)
@@ -475,8 +466,8 @@ class TestPublish:
 
     def test_uses_concept_from_zenodo_ids(self, publish, repo, monkeypatch):
         write_ids(repo)
-        vcs(repo, "add", ".")
-        vcs(repo, "commit", "-m", "ids")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "ids")
         monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
         result = publish("--yes")
         assert result.exit_code == 0, result.output
@@ -487,8 +478,8 @@ class TestPublish:
     @pytest.mark.parametrize("zenodo_id", ["1", "5", "zenodo.5"])
     def test_zenodo_id_matches_zenodo_ids(self, publish, repo, monkeypatch, zenodo_id):
         write_ids(repo)
-        vcs(repo, "add", ".")
-        vcs(repo, "commit", "-m", "ids")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "ids")
         monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
         result = publish("--yes", "--zenodo-id", zenodo_id)
         assert result.exit_code == 0, result.output
@@ -497,8 +488,8 @@ class TestPublish:
 
     def test_update_zenodo_ids(self, publish, repo, monkeypatch):
         write_ids(repo)
-        vcs(repo, "add", ".")
-        vcs(repo, "commit", "-m", "ids")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "ids")
         monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
         result = publish("--yes", "--update-zenodo-ids")
         assert result.exit_code == 0, result.output
@@ -507,16 +498,16 @@ class TestPublish:
 
     def test_zenodo_ids_unchanged_without_option(self, publish, repo, monkeypatch):
         write_ids(repo)
-        vcs(repo, "add", ".")
-        vcs(repo, "commit", "-m", "ids")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "ids")
         monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
         assert publish("--yes").exit_code == 0
         assert (repo / "zenodo_ids.json").read_text() == ids_json("5")
 
     def test_update_zenodo_ids_without_record_id(self, publish, repo, monkeypatch):
         write_ids(repo)
-        vcs(repo, "add", ".")
-        vcs(repo, "commit", "-m", "ids")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "ids")
         monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
         monkeypatch.setattr(FakeUpload, "record_id", None)
         result = publish("--yes", "--update-zenodo-ids")
@@ -578,7 +569,7 @@ class TestCheckOption:
             cli.main,
             [
                 "check",
-                str(repo / BUNDLE_PATH),
+                str(repo / TOOL_PATH),
                 "--repo-root",
                 str(repo),
                 "--tiers",
@@ -606,12 +597,12 @@ def publish_changed(publish, repo, tmp_path, monkeypatch):
         json.dumps({"NAME": "other", "VERSION": "2.0.0", "PIPELINE_TYPE": "processing"})
     )
     write_ids(repo)
-    vcs(repo, "add", ".")
-    vcs(repo, "commit", "-m", "second pipeline")
-    (repo / BUNDLE_PATH / "invocation.json").write_text('{"a": 1}')
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "second pipeline")
+    (repo / TOOL_PATH / "invocation.json").write_text('{"a": 1}')
     (second / "invocation.json").write_text("{}")
-    vcs(repo, "add", ".")
-    vcs(repo, "commit", "-m", "change both")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "change both")
     monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
     token = tmp_path / "token"
 
@@ -636,7 +627,7 @@ def publish_changed(publish, repo, tmp_path, monkeypatch):
 
 def write_both_ids(repo):
     concepts = {
-        "1": {"path": BUNDLE_PATH, "record_id": "5"},
+        "1": {"path": TOOL_PATH, "record_id": "5"},
         "2": {"path": SECOND_PATH, "record_id": "6"},
     }
     (repo / "zenodo_ids.json").write_text(
@@ -653,7 +644,7 @@ class TestPublishChanged:
         assert call["zenodo_id"] == "1"
         assert call["pipeline_dir"].name == "tool-1.0.0"
         text = summary.read_text()
-        assert f"`{BUNDLE_PATH}`: uploaded" in text
+        assert f"`{TOOL_PATH}`: uploaded" in text
         assert f"`{SECOND_PATH}`: no entry in zenodo_ids.json" in text
 
     def test_update_zenodo_ids(self, publish_changed, repo):
@@ -700,7 +691,7 @@ class TestPublishChanged:
         (call,) = FakeUpload.calls
         assert call["zenodo_id"] == "2"
         text = summary.read_text()
-        assert f"`{BUNDLE_PATH}`: failed before upload" in text
+        assert f"`{TOOL_PATH}`: failed before upload" in text
         assert f"`{SECOND_PATH}`: uploaded" in text
 
     def test_declined_skips_only_that_pipeline(self, publish_changed, repo):
@@ -716,14 +707,14 @@ class TestPublishChanged:
         "args",
         [
             [],
-            [BUNDLE_PATH, "--changed-since", "HEAD~1"],
+            [TOOL_PATH, "--changed-since", "HEAD~1"],
             ["--changed-since", "HEAD~1", "--zenodo-id", "1"],
             ["--changed-since", "HEAD~1", "--new-record"],
-            [BUNDLE_PATH, "--summary", "summary.md"],
+            [TOOL_PATH, "--summary", "summary.md"],
         ],
     )
     def test_invalid_combinations(self, publish_changed, repo, args):
-        args = [str(repo / a) if a == BUNDLE_PATH else a for a in args]
+        args = [str(repo / a) if a == TOOL_PATH else a for a in args]
         result = publish_changed(*args)
         assert result.exit_code == cli.EXIT_USAGE, result.output
         assert FakeUpload.calls == []
@@ -738,8 +729,8 @@ def inclusions(repo, monkeypatch):
     config_dir = repo / ".nipoppy-pipeline-tools"
     config_dir.mkdir()
     (config_dir / "setup.yml").write_text(f"communities: ['{COMMUNITY}']\n")
-    vcs(repo, "add", ".")
-    vcs(repo, "commit", "-m", "setup")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "setup")
     requests = []
 
     def request(record_id, community_ids, token_file):
@@ -764,7 +755,7 @@ class TestCommunities:
             f"pipelines:\n  tool:\n    communities: ['{nipoppy}', '{COMMUNITY}']\n"
             "  other:\n    communities: ['00000000-0000-4000-8000-000000000000']\n"
         )
-        vcs(repo, "commit", "-am", "communities")
+        git(repo, "commit", "-am", "communities")
         assert publish("--yes").exit_code == 0
         assert inclusions == [("77", [COMMUNITY, nipoppy])]
 
@@ -832,12 +823,12 @@ class TestRequestInclusionCommand:
 
     def test_pipeline(self, run, inclusions, repo):
         write_ids(repo, record_id="5")
-        result = run(str(repo / BUNDLE_PATH))
+        result = run(str(repo / TOOL_PATH))
         assert result.exit_code == 0, result.output
         assert inclusions == [("5", [COMMUNITY])]
 
     def test_pipeline_without_record(self, run, inclusions, repo):
-        result = run(str(repo / BUNDLE_PATH))
+        result = run(str(repo / TOOL_PATH))
         assert result.exit_code == cli.EXIT_USAGE
         assert "no entry in zenodo_ids.json" in result.output
 

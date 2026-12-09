@@ -1,11 +1,11 @@
 """Tests for the Markdown report and the --markdown and --changed-since options."""
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from helpers import git
 
 from nipoppy_pipeline_tools.cli import main
 from nipoppy_pipeline_tools.findings import (
@@ -177,23 +177,6 @@ class TestRenderMarkdown:
             static=tier_result(Tier.STATIC, TierStatus.FAILED, [finding()])
         )
         assert len(render_markdown(make_report([bundle]), max_chars=300)) <= 301
-
-
-def git(repo: Path, *args: str) -> None:
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo),
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@x.org",
-            *args,
-        ],
-        check=True,
-        capture_output=True,
-    )
 
 
 @pytest.fixture(autouse=True)

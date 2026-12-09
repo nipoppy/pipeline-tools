@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from helpers import DATA, by_id
 from nipoppy.layout import DatasetLayout
 from pydantic import ValidationError
 
@@ -25,8 +26,6 @@ from nipoppy_pipeline_tools.tiers.end_to_end import inputs as e2e_inputs
 from nipoppy_pipeline_tools.tiers.end_to_end import run as e2e_run
 from nipoppy_pipeline_tools.tiers.runner import run_tier
 
-DATA = Path(__file__).parent / "data" / "simulation"
-TOOL_PATH = "pipelines/processing/tool-1.0.0"
 DIGEST = "docker.io/example/tool@sha256:" + "a" * 64
 E2E_IDS = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == Tier.END_TO_END}
 
@@ -186,10 +185,6 @@ def repo(tmp_path) -> Path:
 def calls(fake_root: Path) -> list[dict]:
     lines = (fake_root / "calls.jsonl").read_text().splitlines()
     return [json.loads(line) for line in lines]
-
-
-def by_id(result, check_id):
-    return [f for f in result.findings if f.check_id == check_id]
 
 
 def run(tmp_path, repo, **options):

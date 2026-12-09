@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from helpers import DATA, by_id
 
 from nipoppy_pipeline_tools import registry
 from nipoppy_pipeline_tools.bundle import Bundle
@@ -19,9 +20,6 @@ from nipoppy_pipeline_tools.tiers.simulation.diff import (
     diff_commands,
     normalize_command,
 )
-
-DATA = Path(__file__).parent / "data" / "simulation"
-
 
 DIGEST = "sha256:" + "a" * 64
 
@@ -89,10 +87,6 @@ def digests(monkeypatch) -> list:
 
     monkeypatch.setattr(registry, "resolve_digest", resolve)
     return asked
-
-
-def by_id(result, check_id):
-    return [f for f in result.findings if f.check_id == check_id]
 
 
 class TestImageDigest:
