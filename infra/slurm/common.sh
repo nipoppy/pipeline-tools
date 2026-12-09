@@ -31,7 +31,7 @@ MAX_CPUS=16
 MAX_TIME_MINUTES=4320
 # Cache size limits, in GB (see prune-cache.sh). TemplateFlow and licenses
 # are never pruned.
-CONTAINERS_MAX_GB=100
+CONTAINERS_MAX_GB=500
 DATA_MAX_GB=40
 # Largest input tar that stage accepts, in MB.
 MAX_INPUT_MB=200

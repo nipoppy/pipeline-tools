@@ -18,7 +18,7 @@ JOB_MAX_AGE_DAYS=30
 
 # Cache size limits, in GB. After each prefetch, the least recently used
 # images and datasets are deleted until each is under its limit.
-CONTAINERS_MAX_GB=100
+CONTAINERS_MAX_GB=500
 DATA_MAX_GB=40
 
 # Allocation the jobs are charged to (sbatch --account), e.g. def-<group>.
