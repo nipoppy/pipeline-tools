@@ -16,13 +16,13 @@ on:
   workflow_dispatch:
     inputs:
       max-wait-minutes:
-        description: How long ping may wait for the runner (it may be busy).
+        description: How long ping may wait for the runner (it may be busy), at most 300.
         type: number
         default: 120
   workflow_call:
     inputs:
       max-wait-minutes:
-        description: "How long ping may wait for the runner (it may be busy). Default: 120."
+        description: "How long ping may wait for the runner (it may be busy), at most 300 so that the alert still goes out before the job's timeout. Default: 120."
         type: number
         default: 120
 
@@ -58,6 +58,8 @@ jobs:
           MAX_WAIT: ${{ inputs.max-wait-minutes || 120 }}
         run: |
           set -euo pipefail
+          [[ $MAX_WAIT =~ ^[0-9]+$ ]] && ((MAX_WAIT <= 300)) ||
+            { echo "::error::max-wait-minutes must be at most 300"; exit 1; }
           title="End-to-end runner offline or unhealthy"
           deadline=$(($(date +%s) + MAX_WAIT * 60))
           state=""
