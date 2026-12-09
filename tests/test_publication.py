@@ -83,6 +83,10 @@ def make_report(bundle: Bundle, statuses=None, files="current") -> Report:
 class FakeZenodo:
     def __init__(self, latest=None, error=None):
         self.latest, self.error = latest, error
+        self.closed = False
+
+    def close(self):
+        self.closed = True
 
     def get_latest_version_id(self, record_id):
         if self.error:
@@ -218,6 +222,20 @@ class TestLatestBase:
         ctx = make_ctx(repo, bundle, zenodo=FakeZenodo(error=error))
         (finding,) = run(self.check_id, bundle, ctx)
         assert "Can't get the latest version" in finding.message
+
+    @pytest.mark.parametrize("error", [None, ZenodoAPIError("down")])
+    def test_own_client_is_closed(self, repo, bundle, monkeypatch, error):
+        write_ids(repo, "5")
+        client = FakeZenodo(latest="5", error=error)
+        monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: client)
+        run(self.check_id, bundle, make_ctx(repo, bundle))
+        assert client.closed
+
+    def test_given_client_is_left_open(self, repo, bundle):
+        write_ids(repo, "5")
+        client = FakeZenodo(latest="5")
+        run(self.check_id, bundle, make_ctx(repo, bundle, zenodo=client))
+        assert not client.closed
 
     def test_custom_path(self, repo, bundle, tmp_path):
         path = tmp_path / "ids.json"

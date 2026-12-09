@@ -119,9 +119,8 @@ def check_latest_base(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     if found is None:
         return []
     concept_id, entry = found
-    zenodo = ctx.zenodo or ZenodoClient()
     try:
-        latest = zenodo.get_latest_version_id(entry.record_id)
+        latest = _latest_version_id(ctx, entry.record_id)
     except (ZenodoAPIError, httpx.HTTPError, ValueError, KeyError) as error:
         return [
             Finding(
@@ -141,6 +140,17 @@ def check_latest_base(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
             )
         ]
     return []
+
+
+def _latest_version_id(ctx: CheckContext, record_id: str) -> str:
+    """Return the latest version of ``record_id``, closing a client made here."""
+    if ctx.zenodo is not None:
+        return ctx.zenodo.get_latest_version_id(record_id)
+    zenodo = ZenodoClient()
+    try:
+        return zenodo.get_latest_version_id(record_id)
+    finally:
+        zenodo.close()
 
 
 @register_check("publication/clean-tree")
