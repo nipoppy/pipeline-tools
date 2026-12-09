@@ -82,9 +82,10 @@ start_deadline "$prefetch_minutes" "staging and prefetch"
 
 job="" finished=false
 chunk=$(mktemp)
+answer=$(mktemp)
 # shellcheck disable=SC2329  # called by the traps
 cleanup() {
-    rm -f -- "$chunk"
+    rm -f -- "$chunk" "$answer"
     if [[ -n $job ]] && ! $finished; then
         log "cancelling $job"
         timeout 300 "${cluster[@]}" cancel "$job" </dev/null || true
@@ -93,6 +94,14 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 143' TERM INT HUP
+
+# Run a command in the background and wait for it. Bash runs a trap only once
+# the foreground command ends, so this lets a cancelled workflow job cancel
+# the Slurm job straight away instead of after a long prefetch or sleep.
+waited() {
+    "$@" <&0 &
+    wait "$!"
+}
 
 # Print the Slurm job's output that is new since the last call. Stops after
 # 20 chunks, so that a job printing very fast can't hold up the polling.
@@ -125,7 +134,7 @@ before_deadline() {
     local left
     left=$(seconds_left)
     ((left > 0)) || { timed_out; exit 124; }
-    timeout "$left" "${cluster[@]}" "$@"
+    waited timeout "$left" "${cluster[@]}" "$@"
 }
 
 # Exit 124 if RC is a timeout, else die with MESSAGE.
@@ -148,7 +157,8 @@ log "staged $job on $SLURM_HOST"
 before_deadline prefetch "$job" </dev/null >&2 || failed "$?" "prefetch failed"
 # The test's own timeout starts once its inputs are in the cache.
 start_deadline "$minutes" "submit, Slurm queue and run"
-slurm_id=$(before_deadline submit "$job" </dev/null) || failed "$?" "submit failed"
+before_deadline submit "$job" </dev/null >"$answer" || failed "$?" "submit failed"
+slurm_id=$(<"$answer")
 log "Slurm job $slurm_id submitted"
 
 failures=0 last=""
@@ -156,10 +166,11 @@ while true; do
     if (($(seconds_left) <= 0)); then
         timed_out "$last"
         timeout 300 "${cluster[@]}" cancel "$job" </dev/null || true
-        sleep 30
+        waited sleep 30
         finish 124
     fi
-    if state=$(timeout 300 "${cluster[@]}" status "$job" </dev/null); then
+    if waited timeout 300 "${cluster[@]}" status "$job" </dev/null >"$answer"; then
+        state=$(<"$answer")
         failures=0
     else
         failures=$((failures + 1))
@@ -180,5 +191,5 @@ while true; do
         "ended TIMEOUT"*) finish 124 ;;
         "ended "*) log "the Slurm job ended without an exit code"; finish 2 ;;
     esac
-    sleep "$SLURM_POLL_SECONDS"
+    waited sleep "$SLURM_POLL_SECONDS"
 done
