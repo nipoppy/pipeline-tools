@@ -73,37 +73,11 @@ set_run_env "$job" "$job/tmp" /usr/local/bin:/usr/bin:/bin \
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "running the end-to-end tier on: $pipeline"
-set +e
-(
-    cd "$job/input/repo"
-    exec timeout --kill-after=300 "$((10#$minutes * 60))" \
-        env -i "${run_env[@]}" nipoppy-pipeline-tools check "$pipeline" \
-        --tiers end-to-end --repo-root . "${config_args[@]}" \
-        --work-dir "$job/work" --report "$job/out/report.json"
-) >&2
-rc=$?
-set -e
+run_check "$job" "$pipeline" "$((10#$minutes * 60))" 300 "${config_args[@]}" >&2
 [[ $rc -eq 124 ]] && log "timed out after $minutes minutes"
 
 # --- Collect logs and run info ---------------------------------------------------
-# Log files and anything under a logs/ directory of the work dir, size-capped,
-# at the same paths as in the work dir, which the report's paths are relative to.
-(
-    cd "$job/work"
-    find . -type f -size -"${LOG_MAX_MB}"M \( -path '*/logs/*' -o -name '*.log' \) \
-        -exec cp --parents -t "$job/out" -- {} + 2>/dev/null || true
-)
-{
-    echo "pipeline_tools=$installed"
-    echo "pipeline=$pipeline"
-    echo "started=$started"
-    echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "exit_code=$rc"
-    echo "timeout_minutes=$minutes"
-    echo "nipoppy=$("$job/venv/bin/python" -c 'import importlib.metadata as m; print(m.version("nipoppy"))' 2>/dev/null || echo unknown)"
-    echo "apptainer=$(apptainer --version 2>/dev/null || echo unknown)"
-    echo "kernel=$(uname -r)"
-} >"$job/out/run-info.txt"
+write_outputs "$job" "$installed" "$pipeline" "$started" "$rc" "$minutes"
 
 chmod -R a+rX "$job/out"
 tar -C "$job/out" -cf - .

@@ -44,37 +44,11 @@ config_args=()
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "running the end-to-end tier on $pipeline"
-set +e
-(
-    cd "$job/input/repo"
-    exec timeout --kill-after=120 "$((run_minutes * 60))" \
-        env -i "${run_env[@]}" nipoppy-pipeline-tools check "$pipeline" \
-        --tiers end-to-end --repo-root . "${config_args[@]}" \
-        --work-dir "$job/work" --report "$job/out/report.json"
-)
-rc=$?
-set -e
+run_check "$job" "$pipeline" "$((run_minutes * 60))" 120 "${config_args[@]}"
 [[ $rc -eq 124 ]] && log "timed out after $run_minutes minutes"
 
-# Log files and anything under a logs/ directory of the work dir, size-capped,
-# at the same paths as in the work dir, which the report's paths are relative to.
-(
-    cd "$job/work"
-    find . -type f -size -"${LOG_MAX_MB}"M \( -path '*/logs/*' -o -name '*.log' \) \
-        -exec cp --parents -t "$job/out" -- {} + 2>/dev/null || true
-)
 cp -- "$job/inputs.json" "$job/out/" 2>/dev/null || true
-{
-    echo "pipeline_tools=$installed"
-    echo "pipeline=$pipeline"
-    echo "started=$started"
-    echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "exit_code=$rc"
-    echo "timeout_minutes=$run_minutes"
-    echo "slurm_job_id=${SLURM_JOB_ID:-unknown}"
-    echo "slurm_cluster=${SLURM_CLUSTER_NAME:-unknown}"
-    echo "node=$(hostname)"
-    echo "nipoppy=$("$job/venv/bin/python" -c 'import importlib.metadata as m; print(m.version("nipoppy"))' 2>/dev/null || echo unknown)"
-    echo "apptainer=$(apptainer --version 2>/dev/null || echo unknown)"
-    echo "kernel=$(uname -r)"
-} >"$job/out/run-info.txt"
+write_outputs "$job" "$installed" "$pipeline" "$started" "$rc" "$run_minutes" \
+    "slurm_job_id=${SLURM_JOB_ID:-unknown}" \
+    "slurm_cluster=${SLURM_CLUSTER_NAME:-unknown}" \
+    "node=$(hostname)"

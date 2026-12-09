@@ -26,12 +26,7 @@ flock -w 600 8 || die "timed out waiting for the cache lock"
 pkill -KILL -u "$JOB_USER" 2>/dev/null || true
 wipe_dir_contents "$JOBS_ROOT"
 
-find "$CACHE_ROOT" -maxdepth 4 -name '.partial-*' -mmin +1440 -prune \
-    -exec rm -rf -- {} + 2>/dev/null || true
-
-shopt -s nullglob
-prune_entries "$CONTAINERS_MAX_GB" "$CACHE_ROOT"/containers/*.sif
-prune_entries "$DATA_MAX_GB" "$CACHE_ROOT"/data/openneuro/ds*/*
+prune_cache
 
 free_gb=$(($(df --output=avail -B1 "$CACHE_ROOT" | tail -n1) / 1024 / 1024 / 1024))
 if ((free_gb < MIN_FREE_GB)); then

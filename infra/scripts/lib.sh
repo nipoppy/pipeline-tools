@@ -103,6 +103,66 @@ prune_entries() {
     done < <(printf '%s\n' "${rows[@]}" | sort -n -k1,1)
 }
 
+# prune_cache: delete stale .partial-* staging directories in CACHE_ROOT and
+# prune its containers and data to their limits. Hold the cache lock.
+prune_cache() {
+    find "$CACHE_ROOT" -maxdepth 4 -name '.partial-*' -mmin +1440 -prune \
+        -exec rm -rf -- {} + 2>/dev/null || true
+    local -a containers data
+    shopt -s nullglob
+    containers=("$CACHE_ROOT"/containers/*.sif)
+    data=("$CACHE_ROOT"/data/openneuro/ds*/*)
+    shopt -u nullglob
+    prune_entries "$CONTAINERS_MAX_GB" "${containers[@]}"
+    prune_entries "$DATA_MAX_GB" "${data[@]}"
+}
+
+# run_check JOB PIPELINE SECONDS KILL_AFTER [CHECK_ARG...]: run the end-to-end
+# tier on PIPELINE in JOB's repo, with the environment run_env, for at most
+# SECONDS. Writes JOB/out/report.json. Sets rc to the CLI's exit code (124 if
+# it timed out).
+run_check() {
+    local job=$1 pipeline=$2 seconds=$3 kill_after=$4
+    shift 4
+    set +e
+    (
+        cd "$job/input/repo" || exit 2
+        exec timeout --kill-after="$kill_after" "$seconds" \
+            env -i "${run_env[@]}" nipoppy-pipeline-tools check "$pipeline" \
+            --tiers end-to-end --repo-root . "$@" \
+            --work-dir "$job/work" --report "$job/out/report.json"
+    )
+    rc=$?
+    set -e
+}
+
+# write_outputs JOB INSTALLED PIPELINE STARTED RC MINUTES [LINE...]: copy the
+# work dir's logs to JOB/out, at most LOG_MAX_MB each, and write
+# JOB/out/run-info.txt with the given LINEs at the end.
+write_outputs() {
+    local job=$1 installed=$2 pipeline=$3 started=$4 rc=$5 minutes=$6
+    shift 6
+    # Log files and anything under a logs/ directory, at the same paths as in
+    # the work dir, which the report's paths are relative to.
+    (
+        cd "$job/work" || exit 0
+        find . -type f -size -"${LOG_MAX_MB}"M \( -path '*/logs/*' -o -name '*.log' \) \
+            -exec cp --parents -t "$job/out" -- {} + 2>/dev/null || true
+    )
+    {
+        echo "pipeline_tools=$installed"
+        echo "pipeline=$pipeline"
+        echo "started=$started"
+        echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "exit_code=$rc"
+        echo "timeout_minutes=$minutes"
+        printf '%s\n' "$@"
+        echo "nipoppy=$("$job/venv/bin/python" -c 'import importlib.metadata as m; print(m.version("nipoppy"))' 2>/dev/null || echo unknown)"
+        echo "apptainer=$(apptainer --version 2>/dev/null || echo unknown)"
+        echo "kernel=$(uname -r)"
+    } >"$job/out/run-info.txt"
+}
+
 # --- Input validation ---------------------------------------------------------
 
 # A PyPI release (PEP 440 subset) or a 40-character commit SHA.

@@ -34,9 +34,4 @@ fi
 exec 8<"$CACHE_LOCK_FILE" || die "can't open $CACHE_LOCK_FILE"
 flock -w 600 8 || die "timed out waiting for the cache lock"
 
-find "$CACHE_ROOT" -maxdepth 4 -name '.partial-*' -mmin +1440 -prune \
-    -exec rm -rf -- {} + 2>/dev/null || true
-
-shopt -s nullglob
-prune_entries "$CONTAINERS_MAX_GB" "$CACHE_ROOT"/containers/*.sif
-prune_entries "$DATA_MAX_GB" "$CACHE_ROOT"/data/openneuro/ds*/*
+prune_cache
