@@ -130,6 +130,8 @@ jobs:
           BASE: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
+          # Scheduled runs have no repository in their event.
+          [[ -n $BASE ]] || BASE=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
           if [[ -z $(git status --porcelain) ]]; then
             echo "Nothing to sync."
             exit 0

@@ -179,6 +179,8 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          # Events other than push may have no repository in their payload.
+          [[ -n $BASE ]] || BASE=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
           if git diff --quiet -- zenodo_ids.json; then
             echo "No new versions to record."
             exit 0
