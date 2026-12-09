@@ -1,0 +1,2 @@
+extends: ../.markdownlint.yaml
+MD041: false # first-line-heading: not respected by PR template
