@@ -596,7 +596,7 @@ def publish_changed(publish, repo, tmp_path, monkeypatch):
     monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
     token = tmp_path / "token"
 
-    def invoke(*args):
+    def invoke(*args, input=None):
         return CliRunner().invoke(
             cli.main,
             [
@@ -605,13 +605,24 @@ def publish_changed(publish, repo, tmp_path, monkeypatch):
                 str(repo),
                 "--zenodo-token-file",
                 str(token),
-                "--yes",
+                *([] if input else ["--yes"]),
                 *args,
             ],
+            input=input,
         )
 
     invoke.statuses = publish.statuses
     return invoke
+
+
+def write_both_ids(repo):
+    concepts = {
+        "1": {"path": BUNDLE_PATH, "record_id": "5"},
+        "2": {"path": SECOND_PATH, "record_id": "6"},
+    }
+    (repo / "zenodo_ids.json").write_text(
+        json.dumps({"schema_version": "1.0", "concepts": concepts})
+    )
 
 
 class TestPublishChanged:
@@ -650,6 +661,37 @@ class TestPublishChanged:
         result = publish_changed("--changed-since", "HEAD~1")
         assert result.exit_code == cli.EXIT_USAGE
         assert "upload failed" in result.output
+
+    def test_error_doesnt_stop_the_others(
+        self, publish_changed, repo, tmp_path, monkeypatch
+    ):
+        write_both_ids(repo)
+        real_check = cli._Publisher._check
+
+        def check(self, bundle, e2e_report):
+            if bundle.path.name == "tool-1.0.0":
+                raise cli.SetupError("Internal error: boom")
+            return real_check(self, bundle, e2e_report)
+
+        monkeypatch.setattr(cli._Publisher, "_check", check)
+        summary = tmp_path / "summary.md"
+        result = publish_changed("--changed-since", "HEAD~1", "--summary", str(summary))
+        assert result.exit_code == cli.EXIT_USAGE, result.output
+        assert "boom" in result.output
+        (call,) = FakeUpload.calls
+        assert call["zenodo_id"] == "2"
+        text = summary.read_text()
+        assert f"`{BUNDLE_PATH}`: failed before upload" in text
+        assert f"`{SECOND_PATH}`: uploaded" in text
+
+    def test_declined_skips_only_that_pipeline(self, publish_changed, repo):
+        write_both_ids(repo)
+        # other-2.0.0 comes first.
+        result = publish_changed("--changed-since", "HEAD~1", input="n\ny\n")
+        assert result.exit_code == 0, result.output
+        (call,) = FakeUpload.calls
+        assert call["zenodo_id"] == "1"
+        assert f"`{SECOND_PATH}`: declined; not uploaded" in result.output
 
     @pytest.mark.parametrize(
         "args",

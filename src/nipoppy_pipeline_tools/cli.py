@@ -757,7 +757,7 @@ def publish(
     are the same as the record's latest version.
 
     With --changed-since, each changed pipeline is checked and uploaded in turn;
-    one failing doesn't stop the others.
+    one failing, or declining its upload, doesn't stop the others.
 
     With --update-zenodo-ids, each new version's record id is written to
     zenodo_ids.json; commit the change so that the next publish accepts it.
@@ -818,6 +818,8 @@ def publish(
     if zenodo_id is None and not new_record:
         _refuse_existing_record(selected, Mirror(mirror))
     outcome = publisher.publish(selected, zenodo_id, e2e_report, report_path)
+    if outcome == _Outcome.DECLINED:
+        raise click.Abort()
     if outcome == _Outcome.CHECKS_FAILED:
         raise SystemExit(EXIT_BLOCKING)
     if outcome == _Outcome.UPLOAD_FAILED:
@@ -829,6 +831,8 @@ def publish(
 class _Outcome(str, Enum):
     UPLOADED = "uploaded"
     CHECKS_FAILED = "checks failed; not uploaded"
+    DECLINED = "declined; not uploaded"
+    ERROR = "failed before upload; see the output above"
     UPLOAD_FAILED = "upload failed"
     INCLUSION_FAILED = "uploaded, but a community inclusion request failed"
     NEW_RECORD = "no entry in zenodo_ids.json; publish it locally to create its record"
@@ -859,8 +863,7 @@ class _Publisher:
     ) -> _Outcome:
         """Check ``bundle``, then upload it as a new version of ``zenodo_id``.
 
-        Without ``zenodo_id`` it is uploaded as a new record. Raises
-        click.Abort if the user declines the upload.
+        Without ``zenodo_id`` it is uploaded as a new record.
         """
         report = self._check(bundle, e2e_report)
         if report_path:
@@ -883,7 +886,7 @@ class _Publisher:
             click.echo("It will be uploaded as a new Zenodo record.")
         click.echo("The upload is permanent and publishes immediately.")
         if not self.yes and not click.confirm("Upload now?"):
-            raise click.Abort()
+            return _Outcome.DECLINED
         result = upload_pipeline(
             bundle.path, self.token_file, zenodo_id, self.community
         )
@@ -1011,7 +1014,16 @@ def _publish_changed(
             outcomes[path] = _Outcome.NEW_RECORD
             continue
         click.echo(f"--- {path} (Zenodo concept {found[0]})")
-        outcomes[path] = publisher.publish(bundle, found[0])
+        try:
+            outcomes[path] = publisher.publish(bundle, found[0])
+        except (click.ClickException, ValueError, OSError) as error:
+            message = (
+                error.format_message()
+                if isinstance(error, click.ClickException)
+                else str(error)
+            )
+            click.echo(f"Error: {message}", err=True)
+            outcomes[path] = _Outcome.ERROR
 
     if not outcomes:
         click.echo(f"No pipelines changed since {ref}; nothing to publish.")
@@ -1019,7 +1031,8 @@ def _publish_changed(
     click.echo(summary)
     if summary_path:
         summary_path.write_text(summary)
-    if {_Outcome.UPLOAD_FAILED, _Outcome.INCLUSION_FAILED} & set(outcomes.values()):
+    failed = {_Outcome.ERROR, _Outcome.UPLOAD_FAILED, _Outcome.INCLUSION_FAILED}
+    if failed & set(outcomes.values()):
         raise SystemExit(EXIT_USAGE)
     if _Outcome.CHECKS_FAILED in outcomes.values():
         raise SystemExit(EXIT_BLOCKING)
