@@ -10,7 +10,6 @@ import importlib
 
 from nipoppy_pipeline_tools.bundle import Bundle, relative_path
 from nipoppy_pipeline_tools.catalog import (
-    EXEMPTABLE_CHECK_IDS,
     OVERRIDABLE_CHECK_IDS,
     SAFETY_CHECK_IDS,
 )
@@ -61,7 +60,7 @@ def apply_policy(findings: list[Finding], bundle: Bundle, ctx: CheckContext) -> 
                 finding.check_id, finding.severity
             )
         finding.exempted = (
-            finding.check_id in EXEMPTABLE_CHECK_IDS
+            finding.check_id in SAFETY_CHECK_IDS
             and finding.subject is not None
             and any(
                 e.check_id == finding.check_id

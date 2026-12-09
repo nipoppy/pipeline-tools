@@ -130,4 +130,3 @@ OVERRIDABLE_CHECK_IDS = frozenset(
 # Safety checks: only a reviewed exemption bypasses them, and a blocking one stops
 # the end-to-end tier from running a container.
 SAFETY_CHECK_IDS = frozenset(i for i in CHECK_CATALOG if i.startswith("static/safety/"))
-EXEMPTABLE_CHECK_IDS = SAFETY_CHECK_IDS

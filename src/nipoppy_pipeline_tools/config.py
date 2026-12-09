@@ -23,7 +23,7 @@ from pydantic import (
     field_validator,
 )
 
-from nipoppy_pipeline_tools.catalog import EXEMPTABLE_CHECK_IDS, OVERRIDABLE_CHECK_IDS
+from nipoppy_pipeline_tools.catalog import OVERRIDABLE_CHECK_IDS, SAFETY_CHECK_IDS
 from nipoppy_pipeline_tools.findings import Severity, Tier
 from nipoppy_pipeline_tools.paths import repo_relative
 from nipoppy_pipeline_tools.zenodo import check_community_id
@@ -62,10 +62,9 @@ class Exemption(_Model):
     @field_validator("check_id")
     @classmethod
     def _exemptable(cls, value: str) -> str:
-        if value not in EXEMPTABLE_CHECK_IDS:
+        if value not in SAFETY_CHECK_IDS:
             raise ValueError(
-                f"Check {value} can't be exempted; only "
-                f"{sorted(EXEMPTABLE_CHECK_IDS)} can."
+                f"Check {value} can't be exempted; only {sorted(SAFETY_CHECK_IDS)} can."
             )
         return value
 
