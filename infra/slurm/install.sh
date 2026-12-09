@@ -39,25 +39,8 @@ install -m 0400 "$src/slurm/common.sh" "$src/scripts/lib.sh" "$dest/"
 # shellcheck source=common.sh
 source "$dest/common.sh"
 
-# uv, from its GitHub release, checked against the release's checksum.
-asset="uv-x86_64-unknown-linux-gnu"
-if [[ -n $UV_VERSION ]]; then
-    uv_url=https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$asset.tar.gz
-else
-    uv_url=https://github.com/astral-sh/uv/releases/latest/download/$asset.tar.gz
-fi
+install_uv "$UV_BIN_DIR" 0700
 uv=$UV_BIN_DIR/uv
-if [[ ! -x $uv ]] || { [[ -n $UV_VERSION ]] && [[ $("$uv" --version) != "uv $UV_VERSION"* ]]; }; then
-    log "installing uv from $uv_url"
-    tmp=$(mktemp -d)
-    curl -fsSL -o "$tmp/$asset.tar.gz" "$uv_url"
-    curl -fsSL -o "$tmp/$asset.tar.gz.sha256" "$uv_url.sha256"
-    (cd "$tmp" && sha256sum -c "$asset.tar.gz.sha256")
-    tar -C "$tmp" -xzf "$tmp/$asset.tar.gz"
-    mkdir -p -- "$UV_BIN_DIR"
-    install -m 0700 "$tmp/$asset/uv" "$UV_BIN_DIR/"
-    rm -rf -- "$tmp"
-fi
 
 export UV_CACHE_DIR
 UV_CACHE_DIR=$(mktemp -d)

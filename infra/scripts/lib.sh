@@ -46,6 +46,34 @@ install_pipeline_tools() {
     printf '%s\n' "$installed"
 }
 
+# install_uv DIR MODE: install uv release UV_VERSION (default: the latest)
+# from GitHub into DIR with MODE, checked against the release's checksum,
+# unless DIR/uv is already that version. MODE 0755 also installs uvx.
+install_uv() {
+    local dir=$1 mode=$2 asset=uv-x86_64-unknown-linux-gnu url tmp
+    if [[ -x $dir/uv ]] && { [[ -z $UV_VERSION ]] || [[ $("$dir/uv" --version) == "uv $UV_VERSION"* ]]; }; then
+        return 0
+    fi
+    if [[ -n $UV_VERSION ]]; then
+        url=https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$asset.tar.gz
+    else
+        url=https://github.com/astral-sh/uv/releases/latest/download/$asset.tar.gz
+    fi
+    log "installing uv from $url"
+    tmp=$(mktemp -d)
+    curl -fsSL -o "$tmp/$asset.tar.gz" "$url"
+    curl -fsSL -o "$tmp/$asset.tar.gz.sha256" "$url.sha256"
+    (cd "$tmp" && sha256sum -c --quiet "$asset.tar.gz.sha256")
+    tar -C "$tmp" -xzf "$tmp/$asset.tar.gz"
+    mkdir -p -- "$dir"
+    if [[ $mode == 0755 ]]; then
+        install -m "$mode" "$tmp/$asset/uv" "$tmp/$asset/uvx" "$dir/"
+    else
+        install -m "$mode" "$tmp/$asset/uv" "$dir/"
+    fi
+    rm -rf -- "$tmp"
+}
+
 # set_run_env JOB TMP PATH_DIRS [VAR=VALUE...]: set the array run_env to the
 # environment of the end-to-end CLI for the job directory JOB. PATH is the job's
 # venv, then PATH_DIRS. The VAR=VALUE entries are appended.

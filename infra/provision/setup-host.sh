@@ -69,22 +69,7 @@ APT::Periodic::Unattended-Upgrade "1";
 EOF
 
 # --- uv -------------------------------------------------------------------------
-asset=uv-x86_64-unknown-linux-gnu
-if [[ -n $UV_VERSION ]]; then
-    uv_url=https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$asset.tar.gz
-else
-    uv_url=https://github.com/astral-sh/uv/releases/latest/download/$asset.tar.gz
-fi
-if ! command -v uv >/dev/null || { [[ -n $UV_VERSION ]] && [[ $(uv --version) != "uv $UV_VERSION"* ]]; }; then
-    log "installing uv from $uv_url"
-    tmp=$(mktemp -d)
-    curl -fsSL -o "$tmp/$asset.tar.gz" "$uv_url"
-    curl -fsSL -o "$tmp/$asset.tar.gz.sha256" "$uv_url.sha256"
-    (cd "$tmp" && sha256sum -c "$asset.tar.gz.sha256")
-    tar -C "$tmp" -xzf "$tmp/$asset.tar.gz"
-    install -m 0755 "$tmp/$asset/uv" "$tmp/$asset/uvx" /usr/local/bin/
-    rm -rf -- "$tmp"
-fi
+install_uv /usr/local/bin 0755
 
 # --- Volume -----------------------------------------------------------------------
 install -d -m 0755 "$VOLUME_MOUNT"
