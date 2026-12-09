@@ -15,6 +15,7 @@ Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and
 | `scripts/submit.sh` | Called by `e2e.yml`: takes the host lock, hands the job to the job user, or to `slurm-submit.sh` |
 | `scripts/slurm-submit.sh` | Runs the job on the Slurm cluster over SSH (`E2E_BACKEND=slurm`) |
 | `scripts/run-e2e.sh` | Runs the CLI in a fresh job directory as the job user |
+| `scripts/job-cleanup.sh` | Kills the job user's leftover processes and wipes the job directories; run by the hooks |
 | `scripts/cache-fetch.sh` | The only way into the caches (images by digest, OpenNeuro, TemplateFlow) |
 | `scripts/common.sh`, `scripts/lib.sh` | Settings of the VM; defaults, logging, helpers, validators and the job's environment, shared with the cluster |
 | `scripts/prune-caches.sh` | Nightly cron: prunes caches by size, least recently used first |
@@ -34,7 +35,7 @@ Shell scripts rather than Ansible: there is one VM, the scripts can be re-run on
 | `e2e-job` | `nipoppy-pipeline-tools`, Nipoppy, the Apptainer containers | The caches and license, read-only, under `/opt/pipeline-tools` | Only `/srv/nipoppy-pipelines-e2e-runner/jobs` |
 | `e2e-cache` | `cache-fetch.sh` (via sudo, arguments validated) | | The caches |
 
-How a job flows: `e2e.yml` checks out the repo as data, then `submit.sh` (runner user) takes the host-wide `flock` and pipes a tar of the checkout to `sudo -u e2e-job run-e2e.sh`. That script installs the pinned CLI from PyPI into a fresh venv and runs `check --tiers end-to-end`, then sends the report and logs back as a tar on stdout. The runner user and the job user share no files.
+How a job flows: `e2e.yml` checks out the repo as data, then `submit.sh` (runner user) takes the host-wide `flock` and pipes a tar of the checkout to `sudo -u e2e-job run-e2e.sh`. That script installs the pinned CLI into a fresh venv, from PyPI for a release or from this repo's git for a commit SHA, and runs `check --tiers end-to-end`, then sends the report and logs back as a tar on stdout. The runner user and the job user share no files.
 
 Apptainer is the Ubuntu PPA's non-setuid build. Containers run in unprivileged user namespaces, with no `--fakeroot` (the job user has no subuid range). The job's environment (`set_run_env` in `lib.sh`) sets `APPTAINER_CONTAINALL`, `APPTAINER_CLEANENV`, `APPTAINER_NO_HOME`, `APPTAINER_NET=1` and `APPTAINER_NETWORK=none`. Apptainer reads these as flags on every call Nipoppy makes, so the pipeline gets no host environment, no home, no host `/tmp` and no network. The job user itself still has network access, for PyPI.
 

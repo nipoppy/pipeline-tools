@@ -1,8 +1,8 @@
 # shellcheck shell=bash disable=SC2034  # read by the scripts that source it
 # Host settings for the end-to-end runner VM, installed as
 # /etc/pipeline-tools/host.conf (root:root 0644). Sourced by the scripts in
-# /usr/local/lib/pipeline-tools; unset values use the defaults in common.sh.
-# Changing a path here also needs setup-host.sh to be re-run.
+# /usr/local/lib/pipeline-tools; unset values use the defaults in common.sh and
+# lib.sh. Re-run setup-host.sh after changing a path (e.g. CACHE_ROOT).
 
 # Cache size limits, in GB (see prune-caches.sh). TemplateFlow and licenses are
 # never pruned.
