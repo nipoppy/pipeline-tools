@@ -53,6 +53,10 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Runs force-push the same branch, so they wait for each other.
+    concurrency:
+      group: pipeline-tools-pull-${{ github.repository }}-${{ inputs.branch }}
+      cancel-in-progress: false
     steps:
       - name: Check inputs
         env:
