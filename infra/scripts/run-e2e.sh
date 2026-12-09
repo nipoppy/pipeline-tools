@@ -17,8 +17,8 @@ umask 077
 spec="" minutes=""
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --pipeline-tools) spec=$2; shift 2 ;;
-        --timeout-minutes) minutes=$2; shift 2 ;;
+        --pipeline-tools) need_value "$@"; spec=$2; shift 2 ;;
+        --timeout-minutes) need_value "$@"; minutes=$2; shift 2 ;;
         --) shift; break ;;
         *) die "unknown argument: $1" ;;
     esac

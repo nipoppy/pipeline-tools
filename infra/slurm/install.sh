@@ -10,16 +10,18 @@
 #                               15 GB) instead of at the first prefetch
 set -euo pipefail
 src=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
+# shellcheck source=../scripts/lib.sh
+source "$src/scripts/lib.sh"
 dest="" license="" templateflow=false
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --dest) dest=$2; shift 2 ;;
-        --freesurfer-license) license=$2; shift 2 ;;
+        --dest) need_value "$@"; dest=$2; shift 2 ;;
+        --freesurfer-license) need_value "$@"; license=$2; shift 2 ;;
         --templateflow) templateflow=true; shift ;;
-        *) echo "unknown argument: $1" >&2; exit 2 ;;
+        *) die "unknown argument: $1" ;;
     esac
 done
-[[ -n $dest ]] || { echo "usage: install.sh --dest DIR [--freesurfer-license FILE] [--templateflow]" >&2; exit 2; }
+[[ -n $dest ]] || die "usage: install.sh --dest DIR [--freesurfer-license FILE] [--templateflow]"
 
 umask 077
 mkdir -p -- "$dest"

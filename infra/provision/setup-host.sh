@@ -20,8 +20,8 @@ LICENSES_SRC=$VOLUME_MOUNT/licenses
 volume="" license=""
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --volume) volume=$2; shift 2 ;;
-        --freesurfer-license) license=$2; shift 2 ;;
+        --volume) need_value "$@"; volume=$2; shift 2 ;;
+        --freesurfer-license) need_value "$@"; license=$2; shift 2 ;;
         *) die "unknown argument: $1" ;;
     esac
 done

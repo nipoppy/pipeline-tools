@@ -9,6 +9,11 @@ die() {
     exit "${2:-2}"
 }
 
+# need_value "$@": die unless option $1 has a value. For option parsers.
+need_value() {
+    [[ $# -ge 2 && -n $2 ]] || die "$1 needs a value"
+}
+
 require_user() {
     [[ $(id -un) == "$1" ]] || die "must run as $1, not $(id -un)"
 }

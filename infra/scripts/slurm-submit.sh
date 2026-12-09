@@ -51,11 +51,11 @@ fi
 input="" output="" spec="" minutes="" prefetch_minutes=""
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --input) input=$2; shift 2 ;;
-        --output) output=$2; shift 2 ;;
-        --pipeline-tools) spec=$2; shift 2 ;;
-        --timeout-minutes) minutes=$2; shift 2 ;;
-        --prefetch-timeout-minutes) prefetch_minutes=$2; shift 2 ;;
+        --input) need_value "$@"; input=$2; shift 2 ;;
+        --output) need_value "$@"; output=$2; shift 2 ;;
+        --pipeline-tools) need_value "$@"; spec=$2; shift 2 ;;
+        --timeout-minutes) need_value "$@"; minutes=$2; shift 2 ;;
+        --prefetch-timeout-minutes) need_value "$@"; prefetch_minutes=$2; shift 2 ;;
         --) shift; break ;;
         *) die "unknown argument: $1" ;;
     esac
