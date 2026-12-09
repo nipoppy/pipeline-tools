@@ -197,7 +197,7 @@ def main() -> None:
 )
 @click.option(
     "--config-dir",
-    type=click.Path(file_okay=False, path_type=Path),
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
     show_default=f"<repo root>/{CONFIG_DIRNAME}",
     help="Directory with policy.yml and setup.yml. Missing files mean default "
     "settings.",
@@ -284,8 +284,6 @@ def check(
     """
     _require_parent(report_path, "--report")
     _require_parent(markdown_path, "--markdown")
-    if config_dir is not None and not config_dir.is_dir():
-        raise SetupError(f"Config directory not found: {config_dir}")
     config_dir = config_dir or repo_root / CONFIG_DIRNAME
     try:
         config = load_config(config_dir)
@@ -680,7 +678,7 @@ def _escape(text: str, is_property: bool = False) -> str:
 )
 @click.option(
     "--config-dir",
-    type=click.Path(file_okay=False, path_type=Path),
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
     show_default=f"<repo root>/{CONFIG_DIRNAME}",
     help="Directory with policy.yml and setup.yml.",
 )
@@ -780,8 +778,6 @@ def publish(
                 raise SetupError(f"{name} needs a single PIPELINE.")
     elif summary_path is not None:
         raise SetupError("--summary needs --changed-since.")
-    if config_dir is not None and not config_dir.is_dir():
-        raise SetupError(f"Config directory not found: {config_dir}")
     config_dir = config_dir or repo_root / CONFIG_DIRNAME
     ids_path = zenodo_ids_path or repo_root / ZENODO_IDS_FILENAME
     e2e_report = _load_report(end_to_end_report)
@@ -1142,7 +1138,7 @@ def pull_command(
 )
 @click.option(
     "--config-dir",
-    type=click.Path(file_okay=False, path_type=Path),
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
     show_default=f"<repo root>/{CONFIG_DIRNAME}",
     help="Directory with setup.yml.",
 )
@@ -1218,7 +1214,7 @@ def request_inclusion_command(
 )
 @click.option(
     "--config-dir",
-    type=click.Path(file_okay=False, path_type=Path),
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
     show_default=f"<repo root>/{CONFIG_DIRNAME}",
     help="Directory with setup.yml.",
 )

@@ -540,6 +540,30 @@ class TestCli:
         monkeypatch.chdir(tmp_path)
         assert invoke("--repo-root", tmp_path, *args).exit_code == 2
 
+    @pytest.mark.parametrize(
+        "command", [["request-inclusion", "1"], ["e2e-inputs", BUNDLE_PATH]]
+    )
+    def test_missing_config_dir_exits_2(self, bundle, tmp_path, command):
+        token = tmp_path / "token"
+        token.write_text("secret")
+        result = CliRunner().invoke(
+            main,
+            [
+                *command,
+                "--repo-root",
+                str(tmp_path),
+                "--config-dir",
+                str(tmp_path / "missing"),
+                *(
+                    ["--zenodo-token-file", str(token)]
+                    if command[0] != "e2e-inputs"
+                    else []
+                ),
+            ],
+        )
+        assert result.exit_code == 2
+        assert "missing" in result.output
+
     def test_cli_invalid_config_exits_2(self, bundle, tmp_path):
         (tmp_path / ".nipoppy-pipeline-tools").mkdir()
         (tmp_path / ".nipoppy-pipeline-tools" / "policy.yml").write_text(
