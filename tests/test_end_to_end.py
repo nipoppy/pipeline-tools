@@ -402,6 +402,20 @@ class TestFailures:
         assert "Couldn't fetch" in finding.message
         assert result.status == TierStatus.FAILED
 
+    def test_unexpected_error_is_reported_once(
+        self, tmp_path, repo, fake_root, monkeypatch
+    ):
+        def crash(*args, **kwargs):
+            raise RuntimeError("no nipoppy")
+
+        monkeypatch.setattr(e2e_run, "run_logged", crash)
+        result = run(tmp_path, repo)
+        assert result.status == TierStatus.FAILED
+        [finding] = by_id(result, "end-to-end/simulate-all")
+        assert "no nipoppy" in finding.message and finding.blocking
+        assert "end-to-end/run" in result.skipped_checks
+        assert "end-to-end/tracker" in result.skipped_checks
+
 
 class TestTracker:
     @pytest.mark.parametrize("status", ["FAIL", "INCOMPLETE"])

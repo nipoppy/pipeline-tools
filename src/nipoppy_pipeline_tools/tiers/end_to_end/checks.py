@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 
@@ -192,10 +193,15 @@ def _execution(bundle: Bundle, ctx: CheckContext) -> run.Execution:
     work_dir = Path(ctx.work_dir)
     log_dir = work_dir / run.LOGS_DIRNAME
     execution = run.Execution(work_dir=work_dir, log_dir=log_dir, extras=ctx.extras)
-    cache[key] = execution
     progress = _progress_printer(bundle)
     progress(f"image {digest}")
-    _execute(execution, bundle, ctx, setup, digest, progress)
+    try:
+        _execute(execution, bundle, ctx, setup, digest, progress)
+    except Exception as error:
+        # Reported once, by simulate-all; the other checks then skip.
+        traceback.print_exc(file=sys.stderr)
+        execution.error = f"Internal error: {run.describe(error)}"
+    cache[key] = execution
     if execution.error is not None:
         progress(f"didn't run: {execution.error}")
     elif execution.blocked:
