@@ -8,7 +8,7 @@
 # E2E_BACKEND=slurm, slurm-submit.sh runs it on the cluster instead.
 #
 # Usage: submit.sh --input DIR --output DIR --pipeline-tools SPEC
-#                  --timeout-minutes N [--prefetch-timeout-minutes M] -- PIPELINE
+#                  --timeout-minutes N --prefetch-timeout-minutes M -- PIPELINE
 # INPUT holds repo/ (the checkout) and optionally config/ (policy.yml, setup.yml).
 # M is the extra time for fetching inputs, mainly building container images
 # that aren't cached yet. slurm-submit.sh gives it to the prefetch before the
@@ -39,8 +39,7 @@ pipeline=$1
 [[ -d $output ]] || die "--output must be an existing directory"
 valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
-[[ -z $prefetch_minutes ]] || valid_minutes "$prefetch_minutes" ||
-    die "invalid --prefetch-timeout-minutes: $prefetch_minutes"
+valid_minutes "$prefetch_minutes" || die "invalid --prefetch-timeout-minutes: $prefetch_minutes"
 valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 
 input=$(realpath -- "$input") output=$(realpath -- "$output")
@@ -59,16 +58,14 @@ case $E2E_BACKEND in
         # The lock stays held: fd 9 is inherited.
         exec "$PC_LIB/slurm-submit.sh" --input "$input" --output "$output" \
             --pipeline-tools "$spec" --timeout-minutes "$minutes" \
-            ${prefetch_minutes:+--prefetch-timeout-minutes "$prefetch_minutes"} -- "$pipeline"
+            --prefetch-timeout-minutes "$prefetch_minutes" -- "$pipeline"
         ;;
     *) die "invalid E2E_BACKEND in host.conf: $E2E_BACKEND" ;;
 esac
 
 # Locally, images and data are fetched during the run.
-if [[ -n $prefetch_minutes ]]; then
-    minutes=$((10#$minutes + 10#$prefetch_minutes))
-    ((minutes <= 4320)) || minutes=4320
-fi
+minutes=$((10#$minutes + 10#$prefetch_minutes))
+((minutes <= 4320)) || minutes=4320
 
 # sudo closes fd 9, so the job user never holds the lock itself.
 set +e

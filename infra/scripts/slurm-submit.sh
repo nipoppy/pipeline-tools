@@ -5,15 +5,14 @@
 # holds the end-to-end lock when E2E_BACKEND=slurm.
 #
 # Usage: slurm-submit.sh --input DIR --output DIR --pipeline-tools SPEC
-#                        --timeout-minutes N [--prefetch-timeout-minutes M]
+#                        --timeout-minutes N --prefetch-timeout-minutes M
 #                        -- PIPELINE
 #        slurm-submit.sh --check
 # INPUT holds repo/ and optionally config/. The job's outputs are unpacked into
 # OUTPUT. The Slurm job's output is shown on stderr while it runs.
-# With --prefetch-timeout-minutes, staging and prefetch (which builds images
-# that aren't cached yet) get M minutes, and the timeout of N minutes starts
-# after them. Without it, N minutes cover everything. Either way, the timeout
-# includes waiting in the Slurm queue.
+# Staging and prefetch (which builds images that aren't cached yet) get M
+# minutes. N minutes start after them and cover submit, the Slurm queue and the
+# run.
 # Exit code: the CLI's (0 all checks passed, 1 a check failed, 2 the checks
 # couldn't run), or 124 if it timed out. --check exits 0 if the robot node
 # answers or E2E_BACKEND isn't slurm, else 1.
@@ -67,8 +66,7 @@ pipeline=$1
 [[ -d $output ]] || die "--output must be an existing directory"
 valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
-[[ -z $prefetch_minutes ]] || valid_minutes "$prefetch_minutes" ||
-    die "invalid --prefetch-timeout-minutes: $prefetch_minutes"
+valid_minutes "$prefetch_minutes" || die "invalid --prefetch-timeout-minutes: $prefetch_minutes"
 valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 require_cluster_settings
 
@@ -80,12 +78,7 @@ start_deadline() {
 }
 seconds_left() { echo $((deadline - $(date +%s))); }
 timed_out() { log "$phase timed out after $budget minutes${1:+ ($1)}"; }
-
-if [[ -n $prefetch_minutes ]]; then
-    start_deadline "$prefetch_minutes" "staging and prefetch"
-else
-    start_deadline "$minutes" "the job"
-fi
+start_deadline "$prefetch_minutes" "staging and prefetch"
 
 job="" finished=false
 chunk=$(mktemp)
@@ -154,7 +147,7 @@ log "staged $job on $SLURM_HOST"
 
 before_deadline prefetch "$job" </dev/null >&2 || failed "$?" "prefetch failed"
 # The test's own timeout starts once its inputs are in the cache.
-[[ -z $prefetch_minutes ]] || start_deadline "$minutes" "the job"
+start_deadline "$minutes" "submit, Slurm queue and run"
 slurm_id=$(before_deadline submit "$job" </dev/null) || failed "$?" "submit failed"
 log "Slurm job $slurm_id submitted"
 

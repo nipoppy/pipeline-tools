@@ -97,7 +97,7 @@ Run it by hand to prune now. The limits count bytes, not files: watch the `/proj
 3. polls `status` every `SLURM_POLL_SECONDS`, and prints the job's new output (`log`) to the workflow log;
 4. pipes `results` into the output directory.
 
-The exit code is the one in `done`. `ended TIMEOUT` and the workflow's deadlines give 124, and other states give 2. With `--prefetch-timeout-minutes` (the workflow's `prefetch-timeout-minutes`), `stage` and `prefetch` have their own deadline, and `--timeout-minutes` starts after them and covers `submit`, the Slurm queue and the run. A new image takes hours to build on the robot node (it unpacks onto `/project`), and is built only once, so this keeps it out of the test's time. Without `--prefetch-timeout-minutes`, `--timeout-minutes` covers everything. When a deadline passes or the workflow is cancelled, it runs `cancel` and then `results`.
+The exit code is the one in `done`. `ended TIMEOUT` and the workflow's deadlines give 124, and other states give 2. `stage` and `prefetch` have their own deadline, `--prefetch-timeout-minutes` (the workflow's `prefetch-timeout-minutes`). `--timeout-minutes` starts after them and covers `submit`, the Slurm queue and the run. A new image takes hours to build on the robot node (it unpacks onto `/project`), and is built only once, so this keeps it out of the test's time. When a deadline passes or the workflow is cancelled, it runs `cancel` and then `results`.
 
 The key is `/etc/pipeline-tools/ssh/id_ed25519-cc_robot`, owned by root, group `e2e-runners`, mode 0640. The job user can't read it. It isn't in the runner user's home, because the job hook deletes that home before each job. ssh uses only `/etc/pipeline-tools/ssh/known_hosts`, with strict host key checking.
 
