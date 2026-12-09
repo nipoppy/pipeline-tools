@@ -12,6 +12,7 @@ requires-python = ">=3.11"
 dependencies = [
     "nipoppy>=0.4.8,<0.5.0",
     "click",
+    "httpx",
     "pydantic>=2",
     "pyyaml",
     "packaging",
