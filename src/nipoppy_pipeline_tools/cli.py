@@ -25,6 +25,7 @@ from nipoppy_pipeline_tools.bundle import (
     Bundle,
     bundle_files,
     discover_bundles,
+    path_in_repo,
     relative_path,
     resolve_reference,
 )
@@ -93,14 +94,6 @@ def _changed_files(repo_root: Path, ref: str) -> list[str]:
 
 def _is_under(file: str, directory: str) -> bool:
     return file.startswith(directory.rstrip("/") + "/")
-
-
-def _path_in_repo(path: Path, repo_root: Path) -> str | None:
-    """Return ``path`` relative to ``repo_root`` in POSIX form, or None if outside."""
-    try:
-        return path.resolve().relative_to(repo_root.resolve()).as_posix()
-    except ValueError:
-        return None
 
 
 def _require_parent(path: Path | None, option: str) -> None:
@@ -279,7 +272,7 @@ def check(
         raise SetupError("--reference needs exactly one pipeline.")
     if changed_since:
         changed = _changed_files(repo_root, changed_since)
-        config_path = _path_in_repo(config_dir, repo_root)
+        config_path = path_in_repo(config_dir, repo_root)
         if config_path is not None and any(_is_under(f, config_path) for f in changed):
             # policy.yml and setup.yml apply to every pipeline.
             click.echo(

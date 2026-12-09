@@ -60,10 +60,18 @@ def relative_path(path: str | Path, repo_root: str | Path) -> str:
 
     Raises ValueError if ``path`` is outside ``repo_root``.
     """
+    relative = path_in_repo(path, repo_root)
+    if relative is None:
+        raise ValueError(f"{path} is outside the repo root {repo_root}")
+    return relative
+
+
+def path_in_repo(path: str | Path, repo_root: str | Path) -> str | None:
+    """Return ``path`` relative to ``repo_root`` in POSIX form, or None if outside."""
     try:
         relative = Path(path).resolve().relative_to(Path(repo_root).resolve())
     except ValueError:
-        raise ValueError(f"{path} is outside the repo root {repo_root}") from None
+        return None
     return PurePosixPath(relative).as_posix()
 
 

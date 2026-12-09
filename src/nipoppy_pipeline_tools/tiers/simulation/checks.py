@@ -18,7 +18,7 @@ from pathlib import Path
 from nipoppy.pipeline_validation import PIPELINE_TYPE_TO_CLASS
 from nipoppy.utils.utils import apply_substitutions_to_json, load_json
 
-from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle, relative_path
+from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle, path_in_repo
 from nipoppy_pipeline_tools.findings import Finding
 from nipoppy_pipeline_tools.tiers.base import (
     CheckContext,
@@ -175,7 +175,9 @@ def check_command_diff(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
         raise SkipCheck(f"Can't simulate the reference: {reference}")
     if reference.error is not None:
         raise SkipCheck(f"Can't simulate the reference: {reference.error}")
-    reference_path = _display_path(ctx.reference.path, ctx.repo_root)
+    reference_path = path_in_repo(ctx.reference.path, ctx.repo_root) or str(
+        ctx.reference.path
+    )
     diffs = command_diffs(result, reference)
     ctx.extras["reference_path"] = reference_path
     ctx.extras["command_diff"] = diffs
@@ -356,10 +358,3 @@ def _content_hash(path: Path) -> str:
         digest.update(file.relative_to(path).as_posix().encode())
         digest.update(hashlib.sha256(file.read_bytes()).digest())
     return digest.hexdigest()
-
-
-def _display_path(path: Path, repo_root: Path) -> str:
-    try:
-        return relative_path(path, repo_root)
-    except ValueError:
-        return str(path)
