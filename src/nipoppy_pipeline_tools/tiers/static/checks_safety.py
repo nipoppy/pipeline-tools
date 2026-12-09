@@ -16,7 +16,7 @@ from nipoppy_pipeline_tools.findings import Finding
 from nipoppy_pipeline_tools.images import is_allowed, normalize_image
 from nipoppy_pipeline_tools.tiers.base import CheckContext, register_check
 from nipoppy_pipeline_tools.tiers.static.pipeline_files import (
-    load_config,
+    load_pipeline_config,
     read_json_files,
     strings,
 )
@@ -40,7 +40,7 @@ def check_image_registry(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     Checks ``CONTAINER_INFO.URI`` and each descriptor's ``container-image``.
     A bundle without a container passes.
     """
-    config = load_config(bundle)
+    config = load_pipeline_config(bundle)
     images = []
     if config.CONTAINER_INFO.URI:
         images.append((CONFIG_FILENAME, config.CONTAINER_INFO.URI))
@@ -65,7 +65,7 @@ def check_image_registry(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
 @register_check("static/safety/shell-characters")
 def check_shell_characters(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report shell metacharacters in command lines, flags and invocation values."""
-    config = load_config(bundle)
+    config = load_pipeline_config(bundle)
     values = []
     for name, descriptor in read_json_files(bundle, config, "DESCRIPTOR_FILE"):
         values.append((name, descriptor.get("command-line")))
@@ -97,7 +97,7 @@ def check_mount_paths(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     environment variable value must not be an absolute path, start with ``~``,
     refer to ``$HOME`` or contain ``..``.
     """
-    config = load_config(bundle)
+    config = load_pipeline_config(bundle)
     container_configs = [config.CONTAINER_CONFIG] + [
         step.CONTAINER_CONFIG for step in config.STEPS
     ]

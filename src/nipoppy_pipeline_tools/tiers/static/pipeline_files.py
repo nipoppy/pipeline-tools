@@ -28,7 +28,7 @@ STEP_FILE_FIELDS = (
 _PIPELINE_PLACEHOLDER = re.compile(r"\[\[PIPELINE_(NAME|VERSION)\]\]")
 
 
-def load_config(bundle: Bundle) -> BasePipelineConfig:
+def load_pipeline_config(bundle: Bundle) -> BasePipelineConfig:
     """Return the bundle's ``config.json`` as Nipoppy's pipeline config model.
 
     Raises SkipCheck if the file can't be loaded; ``static/nipoppy/config`` reports why.
