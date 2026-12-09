@@ -1,9 +1,0 @@
-# Outer "job" image for the rootless Podman variant of the nested-container experiment.
-FROM docker.io/library/ubuntu:26.04
-RUN export DEBIAN_FRONTEND=noninteractive \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends software-properties-common ca-certificates \
-    && add-apt-repository -y ppa:apptainer/ppa \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends apptainer squashfuse fuse-overlayfs \
-    && rm -rf /var/lib/apt/lists/*
