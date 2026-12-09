@@ -50,9 +50,13 @@ LICENSE_FILE=$MOUNT_ROOT/licenses/freesurfer.txt
 # True if some process holds the end-to-end lock. Reads /proc/locks, so it
 # works for users that can't open the lock file.
 e2e_lock_is_held() {
-    local inode
-    inode=$(stat -c %i "$LOCK_FILE" 2>/dev/null) || return 1
-    grep -Eq "FLOCK .*:${inode} " /proc/locks
+    local dev inode id
+    read -r dev inode < <(stat -c '%d %i' "$LOCK_FILE" 2>/dev/null) || return 1
+    # /proc/locks names the file MAJOR:MINOR:INODE, with the device in hex.
+    printf -v id '%02x:%02x:%s' \
+        $((((dev >> 8) & 0xfff) | ((dev >> 32) & ~0xfff))) \
+        $(((dev & 0xff) | ((dev >> 12) & ~0xff))) "$inode"
+    grep -q " FLOCK .* $id " /proc/locks
 }
 
 # Kill every process of the current user except this shell and its ancestors.
