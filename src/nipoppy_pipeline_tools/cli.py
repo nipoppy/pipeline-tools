@@ -40,7 +40,6 @@ from nipoppy_pipeline_tools.findings import (
     TIER_ORDER,
     PipelineReport,
     Report,
-    Severity,
     Tier,
 )
 from nipoppy_pipeline_tools.markdown import merge_reports, render_markdown
@@ -579,9 +578,7 @@ def _warning_lines(report: Report) -> list[str]:
     return [
         f"  {path}: {finding.check_id}: {finding.message}"
         for path, finding in _findings(report)
-        if not finding.blocking
-        and not finding.exempted
-        and finding.severity == Severity.WARNING
+        if finding.is_warning
     ]
 
 
@@ -615,7 +612,7 @@ def _annotation_lines(report: Report) -> list[str]:
     for path, finding in _findings(report):
         if finding.blocking:
             level = "error"
-        elif not finding.exempted and finding.severity == Severity.WARNING:
+        elif finding.is_warning:
             level = "warning"
         else:
             continue

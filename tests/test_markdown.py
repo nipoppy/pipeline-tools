@@ -104,6 +104,15 @@ class TestRenderMarkdown:
         assert f"{BUNDLE}/config.json" in text
         assert "static/convention/y" not in text
 
+    def test_info_findings_arent_warnings(self):
+        info = Finding("simulation/command-diff", "changed", severity=Severity.INFO)
+        bundle = make_bundle_report(
+            simulation=tier_result(Tier.SIMULATION, TierStatus.PASSED, [info])
+        )
+        text = make_report([bundle]).to_markdown()
+        assert "### Warnings" not in text
+        assert "simulation/command-diff" not in text
+
     def test_first_line_is_escaped_and_rest_fenced(self):
         message = "a <b>\n<script>\nc"
         bundle = make_bundle_report(

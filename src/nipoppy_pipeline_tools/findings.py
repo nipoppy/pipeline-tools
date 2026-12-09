@@ -71,6 +71,15 @@ class Finding:
     exempted: bool = False
     blocking: bool = False
 
+    @property
+    def is_warning(self) -> bool:
+        """Whether this is a non-blocking, non-exempted warning to show."""
+        return (
+            not self.blocking
+            and not self.exempted
+            and self.severity == Severity.WARNING
+        )
+
 
 class SimulationExtras(TypedDict, total=False):
     """Keys that the simulation tier writes to ``TierResult.extras``."""

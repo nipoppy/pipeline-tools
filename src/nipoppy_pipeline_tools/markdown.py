@@ -171,7 +171,7 @@ def _findings(report: Report, blocking: bool) -> list[tuple[PipelineReport, Find
         for bundle in report.pipelines
         for result in bundle.tiers.values()
         for finding in result.findings
-        if finding.blocking == blocking and (blocking or not finding.exempted)
+        if (finding.blocking if blocking else finding.is_warning)
     ]
 
 
