@@ -268,10 +268,11 @@ def _same_pipeline(bundle_dir: Path, entry: IndexEntry) -> bool:
         bundle = Bundle.from_dir(bundle_dir)
     except FileNotFoundError:
         return True
-    pipeline_type = bundle.pipeline_type.value if bundle.pipeline_type else None
-    return (pipeline_type, bundle.pipeline_name, bundle.pipeline_version) == (
-        _pipeline(entry)
-    )
+    return (
+        bundle.pipeline_type_value,
+        bundle.pipeline_name,
+        bundle.pipeline_version,
+    ) == (_pipeline(entry))
 
 
 def _matching_version(

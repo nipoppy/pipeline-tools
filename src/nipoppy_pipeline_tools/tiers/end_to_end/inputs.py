@@ -65,7 +65,7 @@ def setup_for(bundle: Bundle, ctx: CheckContext) -> EndToEndSetup:
             f"{bundle.pipeline_version} in setup.yml."
         )
     if bundle.pipeline_type != PipelineTypeEnum.PROCESSING:
-        kind = bundle.pipeline_type.value if bundle.pipeline_type else "unknown"
+        kind = bundle.pipeline_type_value or "unknown"
         raise SkipTier(f"The end-to-end tier doesn't support {kind} pipelines yet.")
     return pipeline_setup.e2e
 

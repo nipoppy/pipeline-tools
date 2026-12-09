@@ -419,7 +419,7 @@ def _run(
             files = None  # static/nipoppy/pipeline-layout reports the subdirectory
         bundle_report = PipelineReport(
             path=bundle_paths[bundle.path],
-            pipeline_type=bundle.pipeline_type.value if bundle.pipeline_type else "",
+            pipeline_type=bundle.pipeline_type_value or "",
             pipeline_name=bundle.pipeline_name,
             pipeline_version=bundle.pipeline_version,
             files=files,
@@ -475,11 +475,10 @@ def _zenodo_id_to_update(
 
 def _refuse_existing_record(bundle: Bundle, mirror: Mirror) -> None:
     """Raise SetupError if the mirror has a record of ``bundle``'s pipeline version."""
-    pipeline_type = bundle.pipeline_type.value if bundle.pipeline_type else None
     try:
         existing = published_records(
             mirror.read_index(),
-            pipeline_type,
+            bundle.pipeline_type_value,
             bundle.pipeline_name,
             bundle.pipeline_version,
         )

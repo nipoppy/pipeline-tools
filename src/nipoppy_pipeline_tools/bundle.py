@@ -25,6 +25,11 @@ class Bundle:
     pipeline_name: str
     pipeline_version: str
 
+    @property
+    def pipeline_type_value(self) -> str | None:
+        """Return the pipeline type as text, e.g. "processing", or None if unknown."""
+        return self.pipeline_type.value if self.pipeline_type else None
+
     @classmethod
     def from_dir(cls, path: str | Path) -> Bundle:
         """Read name, version and type from ``config.json`` in ``path``.
