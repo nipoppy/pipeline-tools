@@ -20,6 +20,7 @@ jobs:
   test:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: github.repository == 'nipoppy/pipeline-tools'
     strategy:
       fail-fast: false
@@ -46,6 +47,7 @@ jobs:
   test-nipoppy-main:
     name: Nipoppy main
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: github.repository == 'nipoppy/pipeline-tools'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
