@@ -18,12 +18,16 @@ set -euo pipefail
 source "${BASH_SOURCE[0]%/*}/common.sh"
 
 KEEP_SINCE=""
-if [[ ${1:-} == --keep-since ]]; then
-    [[ ${2:-} =~ ^[0-9]+$ ]] || die "usage: prune-cache.sh [--keep-since EPOCH]"
-    KEEP_SINCE=$2
-fi
+case $# in
+    0) ;;
+    2) [[ $1 == --keep-since && $2 =~ ^[0-9]+$ ]] || die "usage: prune-cache.sh [--keep-since EPOCH]"
+       KEEP_SINCE=$2 ;;
+    *) die "usage: prune-cache.sh [--keep-since EPOCH]" ;;
+esac
 
-if squeue -h -u "$USER" -o %j | grep -q -- "^$JOB_NAME_PREFIX"; then
+# If Slurm can't say which jobs are queued, one may need any entry.
+names=$(squeue -h -u "$USER" -o %j) || die "squeue failed; not pruning"
+if grep -q -- "^$JOB_NAME_PREFIX" <<<"$names"; then
     log "an end-to-end Slurm job is queued or running; not pruning"
     exit 0
 fi
