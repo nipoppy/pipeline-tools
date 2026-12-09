@@ -315,15 +315,24 @@ class PipelineEntry(PipelineSetup):
     versions: dict[str, PipelineSetup] = Field(default_factory=dict)
 
 
+_DEFAULT_SLURM = SlurmResources(mem="64G", cpus=8, time="12:00:00")
+
+
 class EndToEndDefaults(_Model):
     """Repo-wide end-to-end settings."""
 
     timeout_minutes: PositiveInt = 720
     slurm: SlurmResources = Field(
-        default_factory=lambda: SlurmResources(mem="64G", cpus=8, time="12:00:00"),
+        default_factory=lambda: _DEFAULT_SLURM,
         description="Resources of the job on a Slurm cluster, for what the steps' "
-        "HPC configs and e2e.slurm don't set.",
+        "HPC configs and e2e.slurm don't set. Unset fields keep their default: "
+        "64G, 8 CPUs, 12:00:00.",
     )
+
+    @field_validator("slurm")
+    @classmethod
+    def _fill_slurm(cls, value: SlurmResources) -> SlurmResources:
+        return value.merged_over(_DEFAULT_SLURM)
 
 
 class Setup(_Model):

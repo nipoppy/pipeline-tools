@@ -728,6 +728,11 @@ class TestJobResources:
         assert slurm.time_minutes == 60 + 720
         assert source["time"] == "hpc.json, setup.yml"
 
+    def test_partial_defaults_keep_built_in_values(self):
+        setup = Setup.model_validate({"e2e_defaults": {"slurm": {"cpus": 4}}})
+        slurm = setup.e2e_defaults.slurm
+        assert (slurm.mem, slurm.cpus, slurm.time) == ("64G", 4, "12:00:00")
+
 
 class TestInputsFile:
     def test_entry(self, tmp_path, repo, monkeypatch):
