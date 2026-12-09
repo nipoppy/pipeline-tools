@@ -38,7 +38,9 @@ TOOLS_REQUIREMENTS="openneuro-py templateflow"
 
 # Templates fetched into the TemplateFlow cache by setup-host.sh and refreshed
 # weekly. Pipelines run without network, so every template they use must be
-# here. "all" fetches every template (about 12 GB); otherwise list names.
+# here. "all" fetches every template (about 15 GB); otherwise list names,
+# separated by spaces; empty fetches none. Re-run setup-host.sh after changing
+# it.
 TEMPLATEFLOW_PREFETCH="all"
 
 # Where end-to-end jobs run: "local" on this host, or "slurm" as Slurm jobs on

@@ -189,12 +189,22 @@ visudo -cqf "$tmp" || die "generated sudoers file is invalid"
 install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/pipeline-tools
 rm -f -- "$tmp"
 
+# The weekly TemplateFlow refresh fetches what TEMPLATEFLOW_PREFETCH names.
+if [[ $TEMPLATEFLOW_PREFETCH == all ]]; then
+    templateflow_cmd="$PC_LIB/cache-fetch.sh templateflow-all"
+elif [[ -n ${TEMPLATEFLOW_PREFETCH// /} ]]; then
+    [[ $TEMPLATEFLOW_PREFETCH =~ ^[A-Za-z0-9_\ -]+$ ]] || die "invalid TEMPLATEFLOW_PREFETCH: $TEMPLATEFLOW_PREFETCH"
+    read -r -a templates <<<"$TEMPLATEFLOW_PREFETCH"
+    templateflow_cmd="for t in ${templates[*]}; do $PC_LIB/cache-fetch.sh templateflow \$t; done"
+else
+    templateflow_cmd=""
+fi
 cat >/etc/cron.d/pipeline-tools <<EOF
 # Managed by pipeline-tools infra/provision/setup-host.sh.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 30 3 * * * root $PC_LIB/prune-caches.sh 2>&1 | systemd-cat -t pipeline-tools-prune
-0 4 * * 0 $CACHE_USER $PC_LIB/cache-fetch.sh templateflow-all 2>&1 | systemd-cat -t pipeline-tools-templateflow
+${templateflow_cmd:+0 4 * * 0 $CACHE_USER ($templateflow_cmd) 2>&1 | systemd-cat -t pipeline-tools-templateflow}
 EOF
 chmod 0644 /etc/cron.d/pipeline-tools
 
@@ -223,7 +233,7 @@ fi
 
 # --- TemplateFlow prefetch --------------------------------------------------------
 if [[ $TEMPLATEFLOW_PREFETCH == all ]]; then
-    log "fetching all TemplateFlow templates (about 12 GB)"
+    log "fetching all TemplateFlow templates (about 15 GB)"
     sudo -n -u "$CACHE_USER" "$PC_LIB/cache-fetch.sh" templateflow-all >/dev/null ||
         log "warning: couldn't fetch all TemplateFlow templates"
 else
