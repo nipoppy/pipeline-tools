@@ -9,12 +9,9 @@ from nipoppy.zenodo_api import ChecksumError, ZenodoAPIError
 
 from nipoppy_pipeline_tools import zenodo
 from nipoppy_pipeline_tools.zenodo import (
-    PipelineKeywords,
     ZenodoClient,
     get_communities,
     get_file_checksums,
-    get_pipeline_keywords,
-    is_nipoppy_record,
 )
 
 CONTENT = b'{"NAME": "fmriprep"}'
@@ -126,21 +123,6 @@ class TestSearch:
 
 
 class TestRecords:
-    def test_get_record(self):
-        record = make_record("300")
-
-        def handler(request):
-            if request.url.path == "/api/records/300":
-                return httpx.Response(200, json=record)
-            if request.url.path == "/api/records/300/files/config.json/content":
-                return httpx.Response(200, content=CONTENT)
-            return httpx.Response(404, json={"message": "not found"})
-
-        client = make_client(handler)
-        assert client.get_record("zenodo.300") == record
-        with pytest.raises(ZenodoAPIError):
-            client.get_record("999")
-
     def test_download_checksum_reused(self, tmp_path):
         record = make_record("300")
 
@@ -172,17 +154,6 @@ class TestRateLimit:
 
 
 class TestRecordHelpers:
-    def test_pipeline_keywords(self):
-        assert get_pipeline_keywords(make_record(1)) == PipelineKeywords(
-            "processing", "fmriprep", "24.1.1", "1"
-        )
-        record = make_record(1, keywords=["Nipoppy", "pipeline_tipe:processing"])
-        assert get_pipeline_keywords(record) == PipelineKeywords(
-            "processing", None, None, None
-        )
-        assert is_nipoppy_record(record)
-        assert not is_nipoppy_record(make_record(1, keywords=["other"]))
-
     def test_communities_and_checksums(self):
         record = make_record(1, communities=["nipoppy", "other"])
         assert get_communities(record) == ["nipoppy", "other"]

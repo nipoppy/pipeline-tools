@@ -93,7 +93,7 @@ All Zenodo calls go through Nipoppy's `nipoppy.zenodo_api.ZenodoAPI`. Until Nipo
 | Record metadata (keywords, title) | `get_record_metadata` |
 | Records with the Nipoppy keyword / in the community | `search_records(keywords=..., community_id=...)` |
 | Every version of every record, all pages | Missing: `search_records` returns one page and latest versions only |
-| A record's file list and checksums, DOI, concept id | Missing: only private `_get_record` / `_get_files_checksum` |
+| A record's file list and checksums, DOI, concept id | Missing: only private `_get_record` / `_get_files_checksum`; the subclass's searches return whole records |
 | Request community inclusion (for `publish --community`) | `request_community_inclusion` |
 | Open community inclusion requests | Missing |
 

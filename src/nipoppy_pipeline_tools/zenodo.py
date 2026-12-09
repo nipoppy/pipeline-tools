@@ -1,15 +1,14 @@
 """Zenodo access on top of Nipoppy's ``ZenodoAPI``.
 
 ``ZenodoClient`` adds only what ``ZenodoAPI`` lacks; it is meant to move into
-Nipoppy. The helpers read Nipoppy's keywords and other fields from a record as
-served by ``/api/records`` (Zenodo's default JSON serialization).
+Nipoppy. The helpers read fields of a record as served by ``/api/records``
+(Zenodo's default JSON serialization).
 """
 
 from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -25,10 +24,6 @@ COMMUNITY_ID = re.compile(
 
 # Largest page size Zenodo accepts for unauthenticated searches.
 MAX_PAGE_SIZE = 25
-
-# Keyword prefixes written by ``nipoppy pipeline upload``. Some early records
-# were uploaded with the misspelled "pipeline_tipe".
-_KEYWORD_ALIASES = {"pipeline_tipe": "pipeline_type"}
 
 # Longest wait for the rate limit to reset, in seconds.
 _MAX_RATE_LIMIT_WAIT = 60.0
@@ -57,14 +52,6 @@ class ZenodoClient(ZenodoAPI):
         self.logger.info(f"Zenodo rate limit reached, waiting {wait:.0f} s")
         time.sleep(wait)
 
-    def get_record(self, record_id: str) -> dict:
-        """Get the complete JSON of a Zenodo record.
-
-        It includes the files with their checksums, the DOI, the concept id
-        (``conceptrecid``), the communities and the owners.
-        """
-        return self._get_record(record_id)
-
     def search_all_records(
         self,
         query: str = "",
@@ -91,7 +78,7 @@ class ZenodoClient(ZenodoAPI):
         Returns
         -------
         list[dict]
-            Records, oldest first, each in the same format as ``get_record``.
+            Records, oldest first, as served by ``/api/records/<id>``.
 
         Raises
         ------
@@ -135,41 +122,6 @@ class ZenodoClient(ZenodoAPI):
                 f"Search returned {len(records)} records, expected {hits['total']}"
             )
         return sorted(records.values(), key=lambda record: int(record["id"]))
-
-
-@dataclass(frozen=True)
-class PipelineKeywords:
-    """Pipeline keywords of a Nipoppy record; None when a keyword is missing."""
-
-    pipeline_type: str | None
-    pipeline_name: str | None
-    pipeline_version: str | None
-    schema_version: str | None
-
-
-def get_keywords(record: dict) -> list[str]:
-    """Return the keywords of a Zenodo record."""
-    return list(record.get("metadata", {}).get("keywords", []))
-
-
-def is_nipoppy_record(record: dict) -> bool:
-    """Return whether a Zenodo record has the Nipoppy keyword."""
-    return NIPOPPY_KEYWORD in get_keywords(record)
-
-
-def get_pipeline_keywords(record: dict) -> PipelineKeywords:
-    """Read the ``<name>:<value>`` pipeline keywords of a Zenodo record."""
-    values: dict[str, str] = {}
-    for keyword in get_keywords(record):
-        name, sep, value = keyword.partition(":")
-        if sep:
-            values.setdefault(_KEYWORD_ALIASES.get(name, name), value)
-    return PipelineKeywords(
-        pipeline_type=values.get("pipeline_type"),
-        pipeline_name=values.get("pipeline_name"),
-        pipeline_version=values.get("pipeline_version"),
-        schema_version=values.get("schema_version"),
-    )
 
 
 def get_communities(record: dict) -> list[str]:
