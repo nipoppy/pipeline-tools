@@ -17,3 +17,8 @@ def repo_relative(value: str) -> str:
             f"Path must be inside the repo, relative to its root: {value!r}"
         )
     return str(path)
+
+
+def is_under(file: str, directory: str) -> bool:
+    """Whether repo path ``file`` is inside repo path ``directory``."""
+    return file.startswith(directory.rstrip("/") + "/")

@@ -168,9 +168,7 @@ def _status(result: TierResult | None) -> str:
 def _findings(report: Report, blocking: bool) -> list[tuple[PipelineReport, Finding]]:
     return [
         (bundle, finding)
-        for bundle in report.pipelines
-        for result in bundle.tiers.values()
-        for finding in result.findings
+        for bundle, finding in report.all_findings()
         if (finding.blocking if blocking else finding.is_warning)
     ]
 

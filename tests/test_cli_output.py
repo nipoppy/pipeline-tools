@@ -1,6 +1,6 @@
 """Tests for the plain-text summary and GitHub annotations of check."""
 
-from nipoppy_pipeline_tools import cli
+from nipoppy_pipeline_tools import report_text
 from nipoppy_pipeline_tools.findings import (
     Finding,
     PipelineReport,
@@ -61,7 +61,7 @@ def make_report() -> Report:
 
 
 def test_text_summary():
-    assert cli._text_summary(make_report()).splitlines() == [
+    assert report_text.text_summary(make_report()).splitlines() == [
         "Checked 2 pipelines: 1 failed.",
         "Failures:",
         f"  {PETPREP}/descriptor.json: simulation/variables: "
@@ -73,7 +73,7 @@ def test_text_summary():
 
 
 def test_annotations():
-    assert cli._annotation_lines(make_report()) == [
+    assert report_text.annotation_lines(make_report()) == [
         f"::error file={PETPREP}/descriptor.json,title=simulation/variables::"
         "[[NO_SUBMM_RECON]] is left in the descriptor of step default.",
         f"::warning file={QSIPREP}/invocation_gpu.json,"
@@ -85,10 +85,10 @@ def test_annotations():
 def test_annotation_without_file_points_at_config():
     report = make_report()
     report.pipelines[0].tiers["simulation"].findings[0].file = None
-    [line, _] = cli._annotation_lines(report)
+    [line, _] = report_text.annotation_lines(report)
     assert line.startswith(f"::error file={PETPREP}/config.json,")
 
 
 def test_annotation_escaping():
-    assert cli._escape("100%\nnext") == "100%25%0Anext"
-    assert cli._escape("a:b,c", is_property=True) == "a%3Ab%2Cc"
+    assert report_text.escape("100%\nnext") == "100%25%0Anext"
+    assert report_text.escape("a:b,c", is_property=True) == "a%3Ab%2Cc"

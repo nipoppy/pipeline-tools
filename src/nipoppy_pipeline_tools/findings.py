@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from enum import Enum
@@ -189,6 +190,13 @@ class Report:
     def blocking(self) -> bool:
         """Return True if any bundle has a failed tier."""
         return any(b.blocking for b in self.pipelines)
+
+    def all_findings(self) -> Iterator[tuple[PipelineReport, Finding]]:
+        """Yield each finding with its pipeline, pipeline by pipeline."""
+        for pipeline in self.pipelines:
+            for result in pipeline.tiers.values():
+                for finding in result.findings:
+                    yield pipeline, finding
 
     def to_dict(self) -> dict[str, Any]:
         """Return the report as plain JSON values."""

@@ -9,7 +9,8 @@ import pytest
 from click.testing import CliRunner
 from nipoppy.zenodo_api import ZenodoAPIError
 
-from nipoppy_pipeline_tools import cli, zenodo
+from nipoppy_pipeline_tools import checking, cli, zenodo
+from nipoppy_pipeline_tools import publish as publishing
 from nipoppy_pipeline_tools.bundle import Bundle, bundle_files
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
 from nipoppy_pipeline_tools.config import ChecksConfig, Policy, Setup
@@ -322,7 +323,7 @@ def publish(repo, tmp_path, monkeypatch):
     FakeUpload.calls = []
     FakeUpload.succeeds = True
     statuses = {Tier.STATIC: TierStatus.PASSED, Tier.SIMULATION: TierStatus.PASSED}
-    real_run_tier = cli.run_tier
+    real_run_tier = checking.run_tier
 
     def fake_run_tier(tier, bundle, ctx):
         if tier == Tier.PUBLICATION:
@@ -331,8 +332,8 @@ def publish(repo, tmp_path, monkeypatch):
         ctx.prior_results[tier] = result
         return result
 
-    monkeypatch.setattr(cli, "run_tier", fake_run_tier)
-    monkeypatch.setattr(cli, "upload_pipeline", FakeUpload.upload)
+    monkeypatch.setattr(checking, "run_tier", fake_run_tier)
+    monkeypatch.setattr(publishing, "upload_pipeline", FakeUpload.upload)
     token = tmp_path / "token"
     token.write_text("secret")
     mirror = tmp_path / "mirror"
@@ -684,14 +685,14 @@ class TestPublishChanged:
         self, publish_changed, repo, tmp_path, monkeypatch
     ):
         write_both_ids(repo)
-        real_check = cli._Publisher._check
+        real_check = publishing.Publisher._check
 
         def check(self, bundle, e2e_report):
             if bundle.path.name == "tool-1.0.0":
                 raise cli.SetupError("Internal error: boom")
             return real_check(self, bundle, e2e_report)
 
-        monkeypatch.setattr(cli._Publisher, "_check", check)
+        monkeypatch.setattr(publishing.Publisher, "_check", check)
         summary = tmp_path / "summary.md"
         result = publish_changed("--changed-since", "HEAD~1", "--summary", str(summary))
         assert result.exit_code == cli.EXIT_USAGE, result.output
@@ -745,6 +746,7 @@ def inclusions(repo, monkeypatch):
         requests.append((record_id, community_ids))
 
     monkeypatch.setattr(cli, "request_inclusion", request)
+    monkeypatch.setattr(publishing, "request_inclusion", request)
     return requests
 
 
@@ -774,7 +776,7 @@ class TestCommunities:
         def fail(*args):
             raise ZenodoAPIError("not allowed")
 
-        monkeypatch.setattr(cli, "request_inclusion", fail)
+        monkeypatch.setattr(publishing, "request_inclusion", fail)
         result = publish("--yes")
         assert result.exit_code == cli.EXIT_USAGE
         assert "inclusion request failed: not allowed" in result.output
