@@ -106,10 +106,10 @@ valid_pipeline_tools_spec() {
         [[ $1 =~ ^[0-9a-f]{40}$ ]]
 }
 
-# A pipeline directory relative to the repo root without "..", or zenodo:<id>.
+# A pipeline directory relative to the repo root without "..". zenodo:<id>
+# isn't supported by the end-to-end tier yet.
 valid_pipeline() {
     local b=$1
-    [[ $b =~ ^zenodo:[0-9]+$ ]] && return 0
     [[ $b =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ ]] || return 1
     [[ /$b/ != */../* && /$b/ != */./* && $b != *//* ]]
 }
@@ -120,10 +120,9 @@ valid_pipeline() {
 # shellcheck disable=SC2034  # used by the scripts that source this file
 JOB_ID_PATTERN='^job\.[0-9]{8}_[0-9]{4}-[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\.[A-Za-z0-9]{10}$'
 
-# Print the label of PIPELINE in a job id: its directory name, or zenodo-<id>.
+# Print the label of PIPELINE in a job id: its directory name.
 job_label() {
     local label=${1##*/}
-    [[ $1 == zenodo:* ]] && label=zenodo-${1#zenodo:}
     label=${label//[^A-Za-z0-9._+-]/-}
     while [[ $label == [._+-]* ]]; do label=${label:1}; done
     label=${label:0:64}
