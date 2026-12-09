@@ -299,6 +299,25 @@ class TestDryRun:
         assert (repo / PATH / "a.json").exists()
 
 
+class TestZenodoIdsOption:
+    def test_relative_to_current_directory(self, tmp_path, newer_mirror, monkeypatch):
+        repo = _repo(tmp_path, V1)
+        (repo / "meta").mkdir()
+        ids = repo / "meta" / "ids.json"
+        ids.write_text(
+            json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "concepts": {"c1": {"path": PATH, "record_id": "10"}},
+                }
+            )
+        )
+        monkeypatch.chdir(repo / "meta")
+        summary = _sync(repo, newer_mirror, "--zenodo-ids", "ids.json")
+        assert "10 -> 11" in summary
+        assert ZenodoIds.read(ids).concepts["c1"].record_id == "11"
+
+
 class TestErrors:
     def test_other_major_index_version_fails(self, tmp_path, mirror):
         _write_index(mirror, [])

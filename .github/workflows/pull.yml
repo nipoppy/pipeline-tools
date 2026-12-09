@@ -27,7 +27,7 @@ on:
         type: string
         default: https://raw.githubusercontent.com/nipoppy/pipeline-store-mirror/main
       zenodo-ids:
-        description: "Path of zenodo_ids.json relative to the repo root. Default: zenodo_ids.json."
+        description: "Path of zenodo_ids.json relative to the repo root (the workflow runs from it). Default: zenodo_ids.json."
         type: string
         default: zenodo_ids.json
       branch:

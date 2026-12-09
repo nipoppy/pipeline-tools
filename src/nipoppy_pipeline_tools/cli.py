@@ -1044,7 +1044,7 @@ def _publish_summary(ref: str, outcomes: dict[str, _Outcome]) -> str:
     "--repo-root",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     default=".",
-    help="Repo root. pipeline_globs in setup.yml and --zenodo-ids are relative to it.",
+    help="Repo root. pipeline_globs in setup.yml are relative to it.",
 )
 @click.option(
     "--mirror",
@@ -1054,10 +1054,11 @@ def _publish_summary(ref: str, outcomes: dict[str, _Outcome]) -> str:
 )
 @click.option(
     "--zenodo-ids",
+    "zenodo_ids_path",
     type=click.Path(dir_okay=False, path_type=Path),
-    default="zenodo_ids.json",
-    help="File that maps pipeline directories to their Zenodo records, relative "
-    "to the repo root. Created if missing.",
+    show_default="<repo root>/zenodo_ids.json",
+    help="File that maps pipeline directories to their Zenodo records. Created "
+    "if missing.",
 )
 @click.option(
     "--dry-run", is_flag=True, help="Report what would change; write nothing."
@@ -1071,7 +1072,7 @@ def _publish_summary(ref: str, outcomes: dict[str, _Outcome]) -> str:
 def pull_command(
     repo_root: Path,
     mirror: str,
-    zenodo_ids: Path,
+    zenodo_ids_path: Path | None,
     dry_run: bool,
     summary_path: Path | None,
 ) -> None:
@@ -1102,7 +1103,7 @@ def pull_command(
         result = pull_from_mirror(
             repo_root,
             source,
-            repo_root / zenodo_ids,
+            zenodo_ids_path or repo_root / ZENODO_IDS_FILENAME,
             config.setup.pipeline_globs,
             dry_run=dry_run,
         )
