@@ -195,6 +195,19 @@ class TestPolicy:
         for check_id, (tier, _, _) in CHECK_CATALOG.items():
             assert check_id.startswith(f"{tier.value}/"), check_id
 
+    def test_readme_lists_every_check(self):
+        """The README's table of check ids matches the catalog."""
+        readme = Path(__file__).parents[1] / "README.md"
+        rows = {}
+        for line in readme.read_text().splitlines():
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            if len(cells) >= 3 and cells[1].startswith("`") and "/" in cells[1]:
+                rows[cells[1].strip("`")] = (cells[0], cells[2])
+        assert rows == {
+            check_id: (tier.value, severity.value)
+            for check_id, (tier, severity, _) in CHECK_CATALOG.items()
+        }
+
 
 def make_report(bundle, tmp_path) -> Report:
     result = run_tier(Tier.STATIC, bundle, context(tmp_path))
