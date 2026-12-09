@@ -142,13 +142,10 @@ def check_image_digest(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     uri = container_uri(bundle, ctx)
     if not uri:
         return []
-    if "[[" in uri:
-        raise SkipCheck(f"CONTAINER_INFO.URI has unresolved variables: {uri}")
-    image = registry.parse_image(uri)
-    if image is None:
-        raise SkipCheck(f"Not a docker:// image, can't resolve a digest: {uri}")
     try:
-        digest = registry.resolve_digest(image)
+        pinned = registry.resolve_uri(uri)
+    except registry.UnresolvableImageError as error:
+        raise SkipCheck(str(error)) from error
     except registry.RegistryUnavailableError as error:
         raise SkipCheck(f"Registry unreachable: {error}") from error
     except registry.ImageNotFoundError as error:
@@ -160,7 +157,7 @@ def check_image_digest(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
                 subject=uri,
             )
         ]
-    ctx.extras["image_digest"] = f"{image.name}@{digest}"
+    ctx.extras["image_digest"] = pinned
     return []
 
 

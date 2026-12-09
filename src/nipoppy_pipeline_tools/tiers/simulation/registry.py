@@ -41,6 +41,10 @@ class RegistryUnavailableError(Exception):
     """The registry can't be reached or didn't give an answer."""
 
 
+class UnresolvableImageError(ValueError):
+    """The image URI has no digest to resolve: not docker://, or unrendered."""
+
+
 @dataclass(frozen=True)
 class ImageReference:
     """A Docker image split into registry, repository and tag or digest."""
@@ -73,6 +77,20 @@ def parse_image(uri: str) -> ImageReference | None:
         last = image.rsplit("/", 1)[-1]
         reference = last.split(":", 1)[1] if ":" in last else "latest"
     return ImageReference(registry, repository, reference)
+
+
+def resolve_uri(uri: str) -> str:
+    """Return image ``uri`` pinned to its digest, as ``repository@sha256:...``.
+
+    Raises UnresolvableImageError if ``uri`` has unresolved ``[[variables]]`` or
+    isn't a ``docker://`` image, and the errors of :func:`resolve_digest`.
+    """
+    if "[[" in uri:
+        raise UnresolvableImageError(f"The image {uri} has unresolved variables.")
+    image = parse_image(uri)
+    if image is None:
+        raise UnresolvableImageError(f"The image {uri} isn't a docker:// image.")
+    return f"{image.name}@{resolve_digest(image)}"
 
 
 def resolve_digest(
