@@ -5,11 +5,15 @@
 # holds the end-to-end lock when E2E_BACKEND=slurm.
 #
 # Usage: slurm-submit.sh --input DIR --output DIR --pipeline-tools SPEC
-#                        --timeout-minutes N -- PIPELINE
+#                        --timeout-minutes N [--prefetch-timeout-minutes M]
+#                        -- PIPELINE
 #        slurm-submit.sh --check
 # INPUT holds repo/ and optionally config/. The job's outputs are unpacked into
-# OUTPUT. The Slurm job's output is shown on stderr while it runs. The timeout
-# covers everything, including waiting in the Slurm queue.
+# OUTPUT. The Slurm job's output is shown on stderr while it runs.
+# With --prefetch-timeout-minutes, staging and prefetch (which builds images
+# that aren't cached yet) get M minutes, and the timeout of N minutes starts
+# after them. Without it, N minutes cover everything. Either way, the timeout
+# includes waiting in the Slurm queue.
 # Exit code: the CLI's (0 all checks passed, 1 a check failed, 2 the checks
 # couldn't run), or 124 if it timed out. --check exits 0 if the robot node
 # answers or E2E_BACKEND isn't slurm, else 1.
@@ -45,13 +49,14 @@ if [[ ${1:-} == --check ]]; then
     exit 1
 fi
 
-input="" output="" spec="" minutes=""
+input="" output="" spec="" minutes="" prefetch_minutes=""
 while [[ $# -gt 0 ]]; do
     case $1 in
         --input) input=$2; shift 2 ;;
         --output) output=$2; shift 2 ;;
         --pipeline-tools) spec=$2; shift 2 ;;
         --timeout-minutes) minutes=$2; shift 2 ;;
+        --prefetch-timeout-minutes) prefetch_minutes=$2; shift 2 ;;
         --) shift; break ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -62,11 +67,25 @@ pipeline=$1
 [[ -d $output ]] || die "--output must be an existing directory"
 valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
+[[ -z $prefetch_minutes ]] || valid_minutes "$prefetch_minutes" ||
+    die "invalid --prefetch-timeout-minutes: $prefetch_minutes"
 valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 require_cluster_settings
 
-deadline=$(($(date +%s) + 10#$minutes * 60))
+# start_deadline MINUTES PHASE: the deadline is MINUTES from now; PHASE names
+# it in the timeout message.
+start_deadline() {
+    budget=$1 phase=$2
+    deadline=$(($(date +%s) + 10#$budget * 60))
+}
 seconds_left() { echo $((deadline - $(date +%s))); }
+timed_out() { log "$phase timed out after $budget minutes${1:+ ($1)}"; }
+
+if [[ -n $prefetch_minutes ]]; then
+    start_deadline "$prefetch_minutes" "staging and prefetch"
+else
+    start_deadline "$minutes" "the job"
+fi
 
 job="" finished=false
 chunk=$(mktemp)
@@ -112,14 +131,14 @@ finish() {
 before_deadline() {
     local left
     left=$(seconds_left)
-    ((left > 0)) || { log "timed out after $minutes minutes"; exit 124; }
+    ((left > 0)) || { timed_out; exit 124; }
     timeout "$left" "${cluster[@]}" "$@"
 }
 
 # Exit 124 if RC is a timeout, else die with MESSAGE.
 failed() {
     if [[ $1 -eq 124 ]]; then
-        log "timed out after $minutes minutes"
+        timed_out
         exit 124
     fi
     die "$2"
@@ -134,13 +153,15 @@ job=$(tar -C "$input" -cf - . |
 log "staged $job on $SLURM_HOST"
 
 before_deadline prefetch "$job" </dev/null >&2 || failed "$?" "prefetch failed"
+# The test's own timeout starts once its inputs are in the cache.
+[[ -z $prefetch_minutes ]] || start_deadline "$minutes" "the job"
 slurm_id=$(before_deadline submit "$job" </dev/null) || failed "$?" "submit failed"
 log "Slurm job $slurm_id submitted"
 
 failures=0 last=""
 while true; do
     if (($(seconds_left) <= 0)); then
-        log "timed out after $minutes minutes ($last)"
+        timed_out "$last"
         timeout 300 "${cluster[@]}" cancel "$job" </dev/null || true
         sleep 30
         finish 124

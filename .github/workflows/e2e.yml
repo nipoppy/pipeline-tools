@@ -34,6 +34,10 @@ on:
         description: "Timeout of each pipeline's job, including waiting for another end-to-end job to finish and, on a Slurm cluster, in the queue. Default: 780 (13 hours)."
         type: number
         default: 780
+      prefetch-timeout-minutes:
+        description: "Extra time for each job to fetch its inputs, mainly to build a container image that isn't cached yet, which can take hours. On a Slurm cluster it comes before timeout-minutes; locally, the run gets both. Default: 720 (12 hours)."
+        type: number
+        default: 720
       pr-number:
         description: "Pull request to post the results on, as one comment that later runs update. Default: none (job summary only)."
         type: string
@@ -49,6 +53,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       pipelines: ${{ steps.check.outputs.pipelines }}
+      job-timeout: ${{ steps.check.outputs.job-timeout }}
     steps:
       - name: Refuse forks and check inputs
         id: check
@@ -61,6 +66,7 @@ jobs:
           PIPELINES: ${{ inputs.pipelines }}
           VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
           TIMEOUT: ${{ inputs.timeout-minutes }}
+          PREFETCH_TIMEOUT: ${{ inputs.prefetch-timeout-minutes }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
@@ -80,6 +86,10 @@ jobs:
              $VERSION =~ ^[0-9a-f]{40}$ ]] || fail "invalid pipeline-tools-version: $VERSION"
           [[ $TIMEOUT =~ ^[0-9]+$ ]] && ((TIMEOUT >= 60 && TIMEOUT <= 4320)) ||
             fail "timeout-minutes must be between 60 and 4320"
+          [[ $PREFETCH_TIMEOUT =~ ^[0-9]+$ ]] && ((PREFETCH_TIMEOUT >= 30 && PREFETCH_TIMEOUT <= 2880)) ||
+            fail "prefetch-timeout-minutes must be between 30 and 2880"
+          # GitHub expressions can't add, so the job's timeout is computed here.
+          echo "job-timeout=$((TIMEOUT + PREFETCH_TIMEOUT))" >>"$GITHUB_OUTPUT"
           read -r -a pipelines <<<"$(tr '\n' ' ' <<<"$PIPELINES")"
           [[ ${#pipelines[@]} -gt 0 ]] || fail "no pipelines given"
           for b in "${pipelines[@]}"; do
@@ -94,7 +104,7 @@ jobs:
     name: ${{ matrix.pipeline }}
     needs: guard
     runs-on: [self-hosted, e2e]
-    timeout-minutes: ${{ inputs.timeout-minutes }}
+    timeout-minutes: ${{ fromJSON(needs.guard.outputs.job-timeout) }}
     strategy:
       fail-fast: false
       matrix:
@@ -133,6 +143,7 @@ jobs:
           PIPELINE: ${{ matrix.pipeline }}
           VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
           TIMEOUT: ${{ inputs.timeout-minutes }}
+          PREFETCH_TIMEOUT: ${{ inputs.prefetch-timeout-minutes }}
         run: |
           set -uo pipefail
           # Artifact names can't contain slashes or colons.
@@ -142,7 +153,7 @@ jobs:
           /usr/local/lib/pipeline-tools/submit.sh \
             --input input --output output \
             --pipeline-tools "$VERSION" --timeout-minutes "$((TIMEOUT - 30))" \
-            -- "$PIPELINE"
+            --prefetch-timeout-minutes "$PREFETCH_TIMEOUT" -- "$PIPELINE"
 
       - name: Upload the report and logs
         if: always()

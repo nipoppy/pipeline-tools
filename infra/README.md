@@ -156,7 +156,7 @@ This uses only the job's `GITHUB_TOKEN`, because listing org runners would need 
 | Symptom | Check |
 | --- | --- |
 | Runner offline | `systemctl status 'actions.runner.*'`, `journalctl -u 'actions.runner.*'`, runner logs in `/srv/nipoppy-pipelines-e2e-runner/runners/<name>/_diag/` |
-| Job waits a long time | Another end-to-end job holds the lock: `lslocks \| grep pipeline-tools`. The wait counts towards the job's `timeout-minutes` |
+| Job waits a long time | Another end-to-end job holds the lock: `lslocks \| grep pipeline-tools`. The wait counts towards the GitHub job's timeout (`timeout-minutes` plus `prefetch-timeout-minutes`) |
 | `apptainer` fails with user-namespace errors | `sysctl kernel.apparmor_restrict_unprivileged_userns` and `/etc/apparmor.d/apptainer`, then re-run `setup-host.sh` |
 | `--network none` refused | The Apptainer version must allow it for unprivileged users. Run the self-test |
 | Image not allowed | Add the registry prefix to `/etc/pipeline-tools/registry-allowlist` once `policy.yml` allows it |
