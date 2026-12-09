@@ -12,6 +12,7 @@ from click.testing import CliRunner
 from nipoppy.layout import DatasetLayout
 from pydantic import ValidationError
 
+from nipoppy_pipeline_tools import registry
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG, SAFETY_CHECK_IDS
 from nipoppy_pipeline_tools.cli import main
@@ -23,7 +24,6 @@ from nipoppy_pipeline_tools.tiers.end_to_end import checks as e2e_checks
 from nipoppy_pipeline_tools.tiers.end_to_end import inputs as e2e_inputs
 from nipoppy_pipeline_tools.tiers.end_to_end import run as e2e_run
 from nipoppy_pipeline_tools.tiers.runner import run_tier
-from nipoppy_pipeline_tools.tiers.simulation import registry
 
 DATA = Path(__file__).parent / "data" / "simulation"
 TOOL_PATH = "pipelines/processing/tool-1.0.0"

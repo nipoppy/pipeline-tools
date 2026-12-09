@@ -15,9 +15,7 @@ import tempfile
 from collections import OrderedDict
 from pathlib import Path
 
-from nipoppy.pipeline_validation import PIPELINE_TYPE_TO_CLASS
-from nipoppy.utils.utils import apply_substitutions_to_json, load_json
-
+from nipoppy_pipeline_tools import registry
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle, path_in_repo
 from nipoppy_pipeline_tools.findings import Finding
 from nipoppy_pipeline_tools.tiers.base import (
@@ -26,7 +24,7 @@ from nipoppy_pipeline_tools.tiers.base import (
     SkipTier,
     register_check,
 )
-from nipoppy_pipeline_tools.tiers.simulation import registry
+from nipoppy_pipeline_tools.tiers.common import container_uri, pipeline_variables
 from nipoppy_pipeline_tools.tiers.simulation.diff import (
     diff_commands,
     normalize_command,
@@ -255,7 +253,7 @@ def _load(
     bundle: Bundle, ctx: CheckContext
 ) -> SimulationResult | MissingDependencyError:
     """Simulate ``bundle`` once per bundle content, setup and work directory."""
-    variables = _variables(ctx, bundle.pipeline_name, bundle.pipeline_version)
+    variables = pipeline_variables(ctx, bundle.pipeline_name, bundle.pipeline_version)
     key = (
         str(bundle.path.resolve()),
         _content_hash(bundle.path),
@@ -273,7 +271,7 @@ def _load(
         loaded = simulate_bundle(
             bundle,
             study_root,
-            lambda name, version: _variables(ctx, name, version),
+            lambda name, version: pipeline_variables(ctx, name, version),
             ctx.bundles,
             ctx.mirror_root,
         )
@@ -283,21 +281,6 @@ def _load(
     while len(_cache) > CACHE_SIZE:
         _cache.popitem(last=False)
     return loaded
-
-
-def container_uri(bundle: Bundle, ctx: CheckContext) -> str | None:
-    """Return CONTAINER_INFO.URI with pipeline name, version and variables."""
-    config_class = PIPELINE_TYPE_TO_CLASS.get(bundle.pipeline_type)
-    try:
-        data = load_json(bundle.path / CONFIG_FILENAME, allow_json5=True)
-        variables = _variables(ctx, bundle.pipeline_name, bundle.pipeline_version)
-        data = apply_substitutions_to_json(
-            data, {f"[[{k}]]": v for k, v in variables.items()}
-        )
-        config = config_class(**data)
-    except Exception as error:
-        raise SkipCheck(f"Can't read {CONFIG_FILENAME}: {error}") from error
-    return config.CONTAINER_INFO.URI
 
 
 def _simulated(result: SimulationResult) -> list[StepResult]:
@@ -332,11 +315,6 @@ def _normalized(result: SimulationResult, command: str | None) -> str:
     return normalize_command(
         command, str(result.study_root.resolve()), result.pipeline_version
     )
-
-
-def _variables(ctx: CheckContext, name: str, version: str) -> dict[str, str]:
-    setup = ctx.config.setup.for_pipeline(name, version)
-    return dict(setup.variables) if setup is not None else {}
 
 
 def _simulation_dir(ctx: CheckContext) -> Path:

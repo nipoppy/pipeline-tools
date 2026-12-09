@@ -16,13 +16,13 @@ from typing import Any
 
 from nipoppy.env import PipelineTypeEnum
 
+from nipoppy_pipeline_tools import registry
 from nipoppy_pipeline_tools.bundle import Bundle, relative_path
 from nipoppy_pipeline_tools.config import EndToEndSetup, SlurmResources
 from nipoppy_pipeline_tools.findings import Tier
 from nipoppy_pipeline_tools.tiers.base import CheckContext, SkipCheck, SkipTier
+from nipoppy_pipeline_tools.tiers.common import container_uri
 from nipoppy_pipeline_tools.tiers.end_to_end import hpc
-from nipoppy_pipeline_tools.tiers.simulation import registry
-from nipoppy_pipeline_tools.tiers.simulation.checks import container_uri
 
 INPUTS_ENV = "PIPELINE_TOOLS_E2E_INPUTS"
 INPUTS_SCHEMA_VERSION = 1

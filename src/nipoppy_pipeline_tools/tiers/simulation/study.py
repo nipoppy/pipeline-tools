@@ -7,16 +7,13 @@ render each step with ``simulate=True``. No container runs and nothing is pulled
 
 from __future__ import annotations
 
-import logging
 import subprocess
-import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from unittest import mock
 
-from nipoppy.config.main import Config
 from nipoppy.container import ContainerHandler
 from nipoppy.env import PipelineTypeEnum
 from nipoppy.layout import DatasetLayout
@@ -33,6 +30,12 @@ from nipoppy_pipeline_tools.nipoppy_cli import (
     init_study,
     install_pipeline,
 )
+from nipoppy_pipeline_tools.tiers.common import (
+    VariablesFor,
+    describe,
+    quiet_nipoppy,
+    set_variables,
+)
 
 PARTICIPANT_ID = "01"
 SESSION_ID = "01"
@@ -47,7 +50,6 @@ RUNNER_CLASSES = {
 GENERATED_COMMAND_HEADER = "Generated Command:"
 
 # Pipeline name and version -> variable values from setup.yml.
-VariablesFor = Callable[[str, str], dict[str, str]]
 
 
 class MissingDependencyError(Exception):
@@ -214,35 +216,6 @@ def _create_study(study_root: Path):
     return layout
 
 
-def set_variables(
-    fpath_config: Path, sources: list[Path], variables_for: VariablesFor
-) -> list[str]:
-    """Set the variables of every installed pipeline from setup.yml.
-
-    Variables setup.yml doesn't provide are removed rather than left null, so
-    that Nipoppy renders the command with ``[[NAME]]`` in it instead of
-    refusing to run. Returns the missing variables of the first pipeline.
-    """
-    config = Config.load(fpath_config, apply_substitutions=False)
-    missing: list[str] = []
-    for index, source in enumerate(sources):
-        installed = Bundle.from_dir(source)
-        args = (
-            installed.pipeline_type,
-            installed.pipeline_name,
-            installed.pipeline_version,
-        )
-        declared = config.PIPELINE_VARIABLES.get_variables(*args)
-        provided = variables_for(installed.pipeline_name, installed.pipeline_version)
-        config.PIPELINE_VARIABLES.set_variables(
-            *args, {k: provided[k] for k in declared if k in provided}
-        )
-        if index == 0:
-            missing = sorted(k for k in declared if k not in provided)
-    config.save(fpath_config)
-    return missing
-
-
 def _step_names(runner_class: type, bundle: Bundle, study_root: Path) -> list[str]:
     """Return the step names of the installed pipeline."""
     config = runner_class(
@@ -375,37 +348,3 @@ def _no_host_side_effects() -> Iterator[None]:
                 mock.patch.object(ContainerHandler, name, lambda self: None)
             )
         yield
-
-
-@contextmanager
-def quiet_nipoppy() -> Iterator[None]:
-    """Silence Nipoppy's console logging and warnings; drop added log handlers.
-
-    A filter is used rather than handler levels, since every Nipoppy workflow
-    resets the level of its console handler.
-    """
-    logger = logging.getLogger("nipoppy")
-    handlers = list(logger.handlers)
-    for handler in handlers:
-        handler.addFilter(_drop_record)
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            yield
-    finally:
-        for handler in list(logger.handlers):
-            if handler not in handlers:
-                handler.close()
-                logger.removeHandler(handler)
-        for handler in handlers:
-            handler.removeFilter(_drop_record)
-
-
-def _drop_record(record: logging.LogRecord) -> bool:
-    return False
-
-
-def describe(error: BaseException) -> str:
-    """Return the error as ``Type: message``."""
-    message = str(error).strip() or type(error).__name__
-    return f"{type(error).__name__}: {message}"

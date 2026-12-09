@@ -41,12 +41,12 @@ from nipoppy_pipeline_tools.nipoppy_cli import (
     install_pipeline,
     nipoppy_env,
 )
-from nipoppy_pipeline_tools.tiers.end_to_end import hpc
-from nipoppy_pipeline_tools.tiers.simulation.study import (
+from nipoppy_pipeline_tools.tiers.common import (
     describe,
     quiet_nipoppy,
     set_variables,
 )
+from nipoppy_pipeline_tools.tiers.end_to_end import hpc
 
 CACHE_FETCH_ENV = "PIPELINE_TOOLS_CACHE_FETCH"
 MOUNT_ROOT_ENV = "PIPELINE_TOOLS_MOUNT_ROOT"
