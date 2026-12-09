@@ -97,7 +97,7 @@ They are expected in `.nipoppy-pipeline-tools/` at the repo root.
 See example files in [`examples/.nipoppy-pipeline-tools/`](examples/.nipoppy-pipeline-tools/).
 
 - **`policy.yml`** decides what passes: allowed image registries, severity changes for convention checks, safety exemptions, and the tiers required before publishing.
-- **`setup.yml`** holds what the checks need to run: where the pipelines are, pipeline variable values, and the end-to-end test data per pipeline.
+- **`setup.yml`** holds what the checks need to run: where the pipelines are, pipeline variable values, the end-to-end test data per pipeline, and `mirror_path`, a checkout of the pipeline store mirror where the simulation tier finds the processing pipelines that extraction pipelines depend on.
 
 ### Check IDs
 

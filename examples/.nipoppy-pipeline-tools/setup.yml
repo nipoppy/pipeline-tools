@@ -1,6 +1,10 @@
 # Inputs for running the checks.
 pipeline_globs:
   - pipelines/*/*
+# Local checkout of nipoppy/pipeline-store-mirror, absolute or relative to the
+# repo root. The simulation tier looks there for the processing pipelines of
+# extraction pipelines that aren't in this repo.
+# mirror_path: ../pipeline-store-mirror
 # Zenodo communities that publish asks to include every new record in, by id:
 # the "id" in https://zenodo.org/api/communities/<name>. A pipeline can list
 # more under its own entry (see mriqc below).
