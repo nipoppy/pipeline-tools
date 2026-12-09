@@ -48,26 +48,7 @@ if [[ ${1:-} == --check ]]; then
     exit 1
 fi
 
-input="" output="" spec="" minutes="" prefetch_minutes=""
-while [[ $# -gt 0 ]]; do
-    case $1 in
-        --input) need_value "$@"; input=$2; shift 2 ;;
-        --output) need_value "$@"; output=$2; shift 2 ;;
-        --pipeline-tools) need_value "$@"; spec=$2; shift 2 ;;
-        --timeout-minutes) need_value "$@"; minutes=$2; shift 2 ;;
-        --prefetch-timeout-minutes) need_value "$@"; prefetch_minutes=$2; shift 2 ;;
-        --) shift; break ;;
-        *) die "unknown argument: $1" ;;
-    esac
-done
-[[ $# -eq 1 ]] || die "give exactly one pipeline"
-pipeline=$1
-[[ -d $input/repo ]] || die "--input must contain repo/"
-[[ -d $output ]] || die "--output must be an existing directory"
-valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
-valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
-valid_minutes "$prefetch_minutes" || die "invalid --prefetch-timeout-minutes: $prefetch_minutes"
-valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
+parse_submit_args "$@"
 require_cluster_settings
 
 # start_deadline MINUTES PHASE: the deadline is MINUTES from now; PHASE names

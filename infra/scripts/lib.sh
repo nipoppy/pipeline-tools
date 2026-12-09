@@ -225,3 +225,30 @@ job_label() {
 valid_minutes() {
     [[ $1 =~ ^[0-9]+$ ]] && ((10#$1 >= 1 && 10#$1 <= 4320))
 }
+
+# parse_submit_args ARG...: parse and check the arguments of submit.sh and
+# slurm-submit.sh into input, output, spec, minutes, prefetch_minutes and
+# pipeline, or die.
+# shellcheck disable=SC2034  # used by the scripts that source this file
+parse_submit_args() {
+    input="" output="" spec="" minutes="" prefetch_minutes=""
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --input) need_value "$@"; input=$2; shift 2 ;;
+            --output) need_value "$@"; output=$2; shift 2 ;;
+            --pipeline-tools) need_value "$@"; spec=$2; shift 2 ;;
+            --timeout-minutes) need_value "$@"; minutes=$2; shift 2 ;;
+            --prefetch-timeout-minutes) need_value "$@"; prefetch_minutes=$2; shift 2 ;;
+            --) shift; break ;;
+            *) die "unknown argument: $1" ;;
+        esac
+    done
+    [[ $# -eq 1 ]] || die "give exactly one pipeline"
+    pipeline=$1
+    [[ -d $input/repo ]] || die "--input must contain repo/"
+    [[ -d $output ]] || die "--output must be an existing directory"
+    valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
+    valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
+    valid_minutes "$prefetch_minutes" || die "invalid --prefetch-timeout-minutes: $prefetch_minutes"
+    valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
+}
