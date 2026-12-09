@@ -14,7 +14,14 @@ from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    field_validator,
+)
 
 from nipoppy_pipeline_tools.catalog import EXEMPTABLE_CHECK_IDS, OVERRIDABLE_CHECK_IDS
 from nipoppy_pipeline_tools.findings import Severity, Tier
@@ -29,6 +36,10 @@ VALIDATION_TIERS = (Tier.STATIC, Tier.SIMULATION, Tier.END_TO_END)
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+# A Zenodo community's UUID, not its name.
+CommunityId = Annotated[str, AfterValidator(check_community_id)]
 
 
 # --- policy.yml -----------------------------------------------------------
@@ -272,7 +283,7 @@ class PipelineSetup(_Model):
         "previous version of the same pipeline in the repo.",
     )
     e2e: EndToEndSetup | None = None
-    communities: list[str] = Field(
+    communities: list[CommunityId] = Field(
         default_factory=list,
         description="Ids of Zenodo communities that publish asks to include a new "
         "record of this pipeline in, besides the repo-wide communities.",
@@ -282,13 +293,6 @@ class PipelineSetup(_Model):
     @classmethod
     def _relative_reference(cls, value: str | None) -> str | None:
         return None if value is None else repo_relative(value)
-
-    @field_validator("communities")
-    @classmethod
-    def _community_ids(cls, value: list[str]) -> list[str]:
-        for community_id in value:
-            check_community_id(community_id)
-        return value
 
 
 class PipelineEntry(PipelineSetup):
@@ -342,20 +346,13 @@ class Setup(_Model):
         "extraction pipelines depend on when they aren't in this repo.",
     )
     e2e_defaults: EndToEndDefaults = Field(default_factory=EndToEndDefaults)
-    communities: list[str] = Field(
+    communities: list[CommunityId] = Field(
         default_factory=list,
         description="Ids of the Zenodo communities that publish asks to include "
         "every new record in; a pipeline's own communities are added. New versions "
         "stay in their record's communities.",
     )
     pipelines: dict[str, PipelineEntry] = Field(default_factory=dict)
-
-    @field_validator("communities")
-    @classmethod
-    def _community_ids(cls, value: list[str]) -> list[str]:
-        for community_id in value:
-            check_community_id(community_id)
-        return value
 
     def for_pipeline(self, name: str, version: str) -> PipelineSetup | None:
         """Return the setup for pipeline ``name`` at ``version``.
@@ -368,11 +365,9 @@ class Setup(_Model):
             return None
         if version in entry.versions:
             return entry.versions[version]
+        # Every field but versions, so that new fields aren't forgotten.
         return PipelineSetup(
-            variables=entry.variables,
-            reference=entry.reference,
-            e2e=entry.e2e,
-            communities=entry.communities,
+            **{name: getattr(entry, name) for name in PipelineSetup.model_fields}
         )
 
     def communities_for(self, name: str, version: str) -> list[str]:
