@@ -11,8 +11,9 @@
 # The registration token is read from stdin (prompted on a terminal). It is
 # never written to disk or passed on a command line.
 set -euo pipefail
+# The checkout's copy, which setup-host.sh installed.
 # shellcheck source=../scripts/common.sh
-source /usr/local/lib/pipeline-tools/common.sh
+source "${BASH_SOURCE[0]%/*}/../scripts/common.sh"
 require_user root
 
 url="" name="" user="" version="" sha256="" group=e2e labels=e2e refresh=""
@@ -63,7 +64,7 @@ configure_service() {
     cat >"/etc/systemd/system/$unit.d/pipeline-tools.conf" <<EOF
 # Managed by pipeline-tools infra/provision/install-runner.sh.
 [Unit]
-RequiresMountsFor=/srv/nipoppy-pipelines-e2e-runner /opt/pipeline-tools/licenses /opt/pipeline-tools/templateflow /opt/pipeline-tools/data /opt/pipeline-tools/containers
+RequiresMountsFor=$VOLUME_MOUNT $MOUNT_ROOT/licenses $MOUNT_ROOT/templateflow $MOUNT_ROOT/data $MOUNT_ROOT/containers
 
 [Service]
 Restart=always

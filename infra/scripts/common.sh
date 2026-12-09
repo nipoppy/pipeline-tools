@@ -6,9 +6,10 @@
 
 # --- Defaults (override in /etc/pipeline-tools/host.conf) -------------------
 PC_LIB=/usr/local/lib/pipeline-tools
-CACHE_ROOT=/srv/nipoppy-pipelines-e2e-runner/cache      # writable by e2e-cache only
-JOBS_ROOT=/srv/nipoppy-pipelines-e2e-runner/jobs        # per-job directories, owned by e2e-job
-RUNNERS_ROOT=/srv/nipoppy-pipelines-e2e-runner/runners  # one directory per runner registration
+VOLUME_MOUNT=/srv/nipoppy-pipelines-e2e-runner  # the data volume
+CACHE_ROOT=$VOLUME_MOUNT/cache      # writable by e2e-cache only
+JOBS_ROOT=$VOLUME_MOUNT/jobs        # per-job directories, owned by e2e-job
+RUNNERS_ROOT=$VOLUME_MOUNT/runners  # one directory per runner registration
 MOUNT_ROOT=/opt/pipeline-tools            # read-only bind mounts of CACHE_ROOT/*
 LOCK_DIR=/run/lock/pipeline-tools
 JOB_USER=e2e-job

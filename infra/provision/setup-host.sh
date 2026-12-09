@@ -14,7 +14,6 @@ infra=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$infra/scripts/common.sh"
 require_user root
 
-VOLUME_MOUNT=/srv/nipoppy-pipelines-e2e-runner
 LICENSES_SRC=$VOLUME_MOUNT/licenses
 
 volume="" license=""
