@@ -312,6 +312,17 @@ class TestErrors:
         assert result.exit_code == 2
         assert "schema_version" in result.output
 
+    @pytest.mark.parametrize("path", ["", ".", "/abs", "../outside", "a/../.."])
+    def test_path_outside_repo_fails(self, tmp_path, newer_mirror, path):
+        repo = _repo(tmp_path, V1, {"c1": {"path": path, "record_id": "10"}})
+        result = CliRunner().invoke(
+            main,
+            ["pull", "--repo-root", str(repo), "--mirror", str(newer_mirror)],
+        )
+        assert result.exit_code == 2
+        assert "inside the repo" in result.output
+        assert (repo / PATH / "a.json").exists() and (repo / ".git").exists()
+
     def test_missing_mirror_fails(self, tmp_path):
         repo = _repo(tmp_path, V1)
         result = CliRunner().invoke(

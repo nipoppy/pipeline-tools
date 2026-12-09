@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
 
 from nipoppy_pipeline_tools.catalog import EXEMPTABLE_CHECK_IDS, OVERRIDABLE_CHECK_IDS
 from nipoppy_pipeline_tools.findings import Severity, Tier
+from nipoppy_pipeline_tools.paths import repo_relative
 from nipoppy_pipeline_tools.zenodo import check_community_id
 
 CONFIG_DIRNAME = ".nipoppy-pipeline-tools"
@@ -28,17 +29,6 @@ VALIDATION_TIERS = (Tier.STATIC, Tier.SIMULATION, Tier.END_TO_END)
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-def _repo_relative(value: str) -> str:
-    """Return ``value`` as a normalized POSIX path inside the repo.
-
-    Raises ValueError for absolute paths and paths with ``..``.
-    """
-    path = PurePosixPath(value)
-    if path.is_absolute() or ".." in path.parts:
-        raise ValueError(f"Path must be relative to the repo root: {value}")
-    return str(path)
 
 
 # --- policy.yml -----------------------------------------------------------
@@ -71,7 +61,7 @@ class Exemption(_Model):
     @field_validator("pipeline")
     @classmethod
     def _normalize_pipeline(cls, value: str) -> str:
-        return _repo_relative(value)
+        return repo_relative(value)
 
 
 class Policy(_Model):
@@ -294,7 +284,7 @@ class PipelineSetup(_Model):
     @field_validator("reference")
     @classmethod
     def _relative_reference(cls, value: str | None) -> str | None:
-        return None if value is None else _repo_relative(value)
+        return None if value is None else repo_relative(value)
 
     @field_validator("communities")
     @classmethod
@@ -346,7 +336,7 @@ class Setup(_Model):
     @field_validator("pipeline_globs")
     @classmethod
     def _relative_globs(cls, value: list[str]) -> list[str]:
-        return [_repo_relative(glob) for glob in value]
+        return [repo_relative(glob) for glob in value]
 
     mirror_path: str | None = Field(
         default=None,

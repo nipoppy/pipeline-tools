@@ -23,8 +23,9 @@ import json
 import re
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from nipoppy_pipeline_tools.paths import repo_relative
 from nipoppy_pipeline_tools.schemas.versioning import require_major_version
 
 ZENODO_IDS_FILENAME = "zenodo_ids.json"
@@ -38,6 +39,12 @@ class ZenodoIdEntry(BaseModel):
 
     path: str = Field(description="Bundle directory relative to the repo root.")
     record_id: str
+
+    @field_validator("path")
+    @classmethod
+    def _inside_repo(cls, value: str) -> str:
+        # pull replaces the contents of this directory.
+        return repo_relative(value)
 
 
 class ZenodoIds(BaseModel):
