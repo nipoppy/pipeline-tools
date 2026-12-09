@@ -92,15 +92,12 @@ class SimulationResult:
     """Simulation of every step of one bundle.
 
     ``missing_variables`` are variables the bundle declares but setup.yml
-    doesn't provide. ``container_uri`` is CONTAINER_INFO.URI as Nipoppy renders
-    it. ``error`` is set if the bundle couldn't be installed or
+    doesn't provide. ``error`` is set if the bundle couldn't be installed or
     read, in which case ``steps`` is empty.
     """
 
-    bundle_path: Path
     study_root: Path
     pipeline_version: str
-    container_uri: str | None = None
     steps: dict[str, StepResult] = field(default_factory=dict)
     missing_variables: list[str] = field(default_factory=list)
     error: str | None = None
@@ -149,7 +146,7 @@ def simulate_bundle(
         If an extraction pipeline depends on a processing bundle that is
         neither in ``bundles`` nor in the mirror at ``mirror_root``.
     """
-    result = SimulationResult(bundle.path, study_root, bundle.pipeline_version)
+    result = SimulationResult(study_root, bundle.pipeline_version)
     runner_class = RUNNER_CLASSES.get(bundle.pipeline_type)
     if runner_class is None:
         result.error = f"{CONFIG_FILENAME} has no valid PIPELINE_TYPE."
@@ -173,9 +170,7 @@ def simulate_bundle(
             result.error = f"Could not install the pipeline: {describe(error)}"
             return result
         try:
-            steps, result.container_uri = _read_pipeline(
-                runner_class, bundle, study_root
-            )
+            steps = _step_names(runner_class, bundle, study_root)
         except Exception as error:
             result.error = f"Could not load the pipeline config: {describe(error)}"
             return result
@@ -248,17 +243,15 @@ def set_variables(
     return missing
 
 
-def _read_pipeline(
-    runner_class: type, bundle: Bundle, study_root: Path
-) -> tuple[list[str], str | None]:
-    """Return the step names and the container URI of the installed pipeline."""
+def _step_names(runner_class: type, bundle: Bundle, study_root: Path) -> list[str]:
+    """Return the step names of the installed pipeline."""
     config = runner_class(
         dpath_root=study_root,
         pipeline_name=bundle.pipeline_name,
         pipeline_version=bundle.pipeline_version,
         simulate=True,
     ).pipeline_config
-    return [step.NAME for step in config.STEPS], config.CONTAINER_INFO.URI
+    return [step.NAME for step in config.STEPS]
 
 
 def _simulate_step(
