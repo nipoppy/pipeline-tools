@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, fields
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any, TypedDict
@@ -80,6 +80,11 @@ class Finding:
             and not self.exempted
             and self.severity == Severity.WARNING
         )
+
+
+def _now() -> str:
+    """Return the local time with its UTC offset, e.g. 2026-12-09T16:18:56-05:00."""
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 class SimulationExtras(TypedDict, total=False):
@@ -182,9 +187,8 @@ class Report:
     warnings: list[str] = field(default_factory=list)
     pipelines: list[PipelineReport] = field(default_factory=list)
     schema_version: str = REPORT_SCHEMA_VERSION
-    created: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
-    )
+    # Local time of the machine that wrote the report, with its UTC offset.
+    created: str = field(default_factory=_now)
 
     @property
     def blocking(self) -> bool:

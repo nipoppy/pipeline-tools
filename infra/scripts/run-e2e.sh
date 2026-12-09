@@ -71,7 +71,7 @@ config_args=()
 set_run_env "$job" "$job/tmp" /usr/local/bin:/usr/bin:/bin \
     "PIPELINE_TOOLS_CACHE_FETCH=sudo -n -u $CACHE_USER $PC_LIB/cache-fetch.sh"
 
-started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+started=$(date -Iseconds)
 log "running the end-to-end tier on: $pipeline"
 run_check "$job" "$pipeline" "$((10#$minutes * 60))" 300 "${config_args[@]}" >&2
 [[ $rc -eq 124 ]] && log "timed out after $minutes minutes"

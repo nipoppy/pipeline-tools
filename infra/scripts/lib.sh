@@ -136,7 +136,7 @@ prune_entries() {
             log "warning: still over the limit, but the rest is in use"
             break
         fi
-        log "removing $path (last used $(date -u -d "@$mtime" +%F), $((size / 1024 / 1024)) MB)"
+        log "removing $path (last used $(date -d "@$mtime" +%F), $((size / 1024 / 1024)) MB)"
         rm -rf -- "$path"
         total=$((total - size))
     done < <(printf '%s\n' "${rows[@]}" | sort -n -k1,1)
@@ -192,7 +192,7 @@ write_outputs() {
         echo "pipeline_tools=$installed"
         echo "pipeline=$pipeline"
         echo "started=$started"
-        echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "finished=$(date -Iseconds)"
         echo "exit_code=$rc"
         echo "timeout_minutes=$minutes"
         printf '%s\n' "$@"

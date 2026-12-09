@@ -38,7 +38,7 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 
 ## Job directory
 
-`JOBS_ROOT/<job id>/` (on `/scratch`). The job id is the start time in the cluster's local time, the pipeline's directory name and a random string, e.g. `job.20261207_1030-mriqc-24.0.2.Gwr7FKdrqZ`; the Slurm job's name is `JOB_NAME_PREFIX` plus the job id.
+`JOBS_ROOT/<job id>/` (on `/scratch`). The job id is the start time in the cluster's local time, like every time the scripts write, the pipeline's directory name and a random string, e.g. `job.20261207_1030-mriqc-24.0.2.Gwr7FKdrqZ`; the Slurm job's name is `JOB_NAME_PREFIX` plus the job id.
 
 | Path | Written by | What |
 | --- | --- | --- |

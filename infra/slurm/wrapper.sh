@@ -30,7 +30,7 @@ action=${words[0]:-}
 audit() {
     local rc=${1:-$?} client=${SSH_CONNECTION:-local}
     mkdir -p -- "${AUDIT_LOG%/*}"
-    printf '%s %s %s exit=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${client%% *}" \
+    printf '%s %s %s exit=%s\n' "$(date -Iseconds)" "${client%% *}" \
         "${words[*]:0:2}" "$rc" >>"$AUDIT_LOG" 2>/dev/null || true
 }
 trap audit EXIT

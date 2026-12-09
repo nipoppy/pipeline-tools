@@ -42,7 +42,7 @@ set_run_env "$job" "$tmp" "$TOOLS_PATH" \
 config_args=()
 [[ -d $job/input/config ]] && config_args=(--config-dir "$job/input/config")
 
-started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+started=$(date -Iseconds)
 log "running the end-to-end tier on $pipeline"
 run_check "$job" "$pipeline" "$((run_minutes * 60))" 120 "${config_args[@]}"
 [[ $rc -eq 124 ]] && log "timed out after $run_minutes minutes"
