@@ -126,14 +126,11 @@ class Policy(_Model):
 # --- setup.yml -------------------------------------------------------
 
 
-# Where the end-to-end job sees the caches. Use these paths as pipeline variable
+# Where the end-to-end job sees the caches (licenses/, templateflow/, data/ and
+# containers/<sha256 of image>.sif). Use paths under it as pipeline variable
 # values in setup.yml, e.g. /opt/pipeline-tools/licenses/freesurfer.txt. Where
 # the caches are elsewhere, $PIPELINE_TOOLS_MOUNT_ROOT replaces this prefix.
 E2E_MOUNT_ROOT = PurePosixPath("/opt/pipeline-tools")
-E2E_LICENSES_DIR = E2E_MOUNT_ROOT / "licenses"
-E2E_TEMPLATEFLOW_DIR = E2E_MOUNT_ROOT / "templateflow"
-E2E_DATA_DIR = E2E_MOUNT_ROOT / "data"
-E2E_CONTAINERS_DIR = E2E_MOUNT_ROOT / "containers"  # <sha256 of image>.sif
 
 
 _HPC_TIME = re.compile(r"^(?:(?P<days>\d+)-)?(?P<rest>\d+(?::\d+){0,2})$")
