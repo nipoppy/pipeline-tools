@@ -28,9 +28,9 @@ action=${words[0]:-}
 # Log the action with exit code RC (default: the last command's).
 # shellcheck disable=SC2329  # called by the EXIT trap
 audit() {
-    local rc=${1:-$?}
+    local rc=${1:-$?} client=${SSH_CONNECTION:-local}
     mkdir -p -- "${AUDIT_LOG%/*}"
-    printf '%s %s %s exit=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${SSH_CONNECTION%% *}" \
+    printf '%s %s %s exit=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${client%% *}" \
         "${words[*]:0:2}" "$rc" >>"$AUDIT_LOG" 2>/dev/null || true
 }
 trap audit EXIT
