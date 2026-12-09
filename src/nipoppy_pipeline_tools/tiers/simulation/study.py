@@ -35,6 +35,7 @@ from nipoppy_pipeline_tools.tiers.common import (
     describe,
     quiet_nipoppy,
     set_variables,
+    simulated_runner,
 )
 
 PARTICIPANT_ID = "01"
@@ -218,12 +219,7 @@ def _create_study(study_root: Path):
 
 def _step_names(runner_class: type, bundle: Bundle, study_root: Path) -> list[str]:
     """Return the step names of the installed pipeline."""
-    config = runner_class(
-        dpath_root=study_root,
-        pipeline_name=bundle.pipeline_name,
-        pipeline_version=bundle.pipeline_version,
-        simulate=True,
-    ).pipeline_config
+    config = simulated_runner(runner_class, bundle, study_root).pipeline_config
     return [step.NAME for step in config.STEPS]
 
 
@@ -232,13 +228,7 @@ def _simulate_step(
 ) -> StepResult:
     result = StepResult(step)
     try:
-        probe = runner_class(
-            dpath_root=study_root,
-            pipeline_name=bundle.pipeline_name,
-            pipeline_version=bundle.pipeline_version,
-            pipeline_step=step,
-            simulate=True,
-        )
+        probe = simulated_runner(runner_class, bundle, study_root, pipeline_step=step)
         step_config = probe.pipeline_step_config
         if step_config.DESCRIPTOR_FILE is None and step_config.INVOCATION_FILE is None:
             result.no_command = True
@@ -250,14 +240,13 @@ def _simulate_step(
         [(participant_id, session_id)] = probe.apply_analysis_level(
             [(PARTICIPANT_ID, SESSION_ID)], step_config.ANALYSIS_LEVEL
         )
-        runner = runner_class(
-            dpath_root=study_root,
-            pipeline_name=bundle.pipeline_name,
-            pipeline_version=bundle.pipeline_version,
+        runner = simulated_runner(
+            runner_class,
+            bundle,
+            study_root,
             pipeline_step=step,
             participant_id=participant_id,
             session_id=session_id,
-            simulate=True,
         )
         _capture(runner, result)
         _touch_container(runner, study_root)

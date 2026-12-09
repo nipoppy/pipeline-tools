@@ -7,6 +7,7 @@ import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from nipoppy.config.main import Config
 from nipoppy.pipeline_validation import PIPELINE_TYPE_TO_CLASS
@@ -40,6 +41,22 @@ def container_uri(bundle: Bundle, ctx: CheckContext) -> str | None:
     except Exception as error:
         raise SkipCheck(f"Can't read {CONFIG_FILENAME}: {error}") from error
     return config.CONTAINER_INFO.URI
+
+
+def simulated_runner(
+    runner_class: type, bundle: Bundle, study_root: Path, **options: Any
+) -> Any:
+    """Return a Nipoppy runner of ``bundle`` in ``study_root``, with --simulate.
+
+    ``options`` are other runner arguments, e.g. ``pipeline_step``.
+    """
+    return runner_class(
+        dpath_root=study_root,
+        pipeline_name=bundle.pipeline_name,
+        pipeline_version=bundle.pipeline_version,
+        simulate=True,
+        **options,
+    )
 
 
 def set_variables(

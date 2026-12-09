@@ -45,6 +45,7 @@ from nipoppy_pipeline_tools.tiers.common import (
     describe,
     quiet_nipoppy,
     set_variables,
+    simulated_runner,
 )
 from nipoppy_pipeline_tools.tiers.end_to_end import hpc
 
@@ -439,13 +440,7 @@ def read_steps(
 
 
 def _runner(study_root: Path, bundle: Bundle, step: str | None = None):
-    return ProcessingRunner(
-        dpath_root=study_root,
-        pipeline_name=bundle.pipeline_name,
-        pipeline_version=bundle.pipeline_version,
-        pipeline_step=step,
-        simulate=True,
-    )
+    return simulated_runner(ProcessingRunner, bundle, study_root, pipeline_step=step)
 
 
 def merge_invocation(fpath: Path, overrides: dict[str, Any]) -> Callable[[], None]:
