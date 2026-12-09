@@ -73,6 +73,7 @@ jobs:
         uses: ./_pipeline-tools-action  # zizmor: ignore[self-repository]
         with:
           version: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+          repository: ${{ job.workflow_repository }}
           nipoppy-version: ${{ inputs.nipoppy-version }}
           tiers: ${{ inputs.tiers }}
           config-dir: ${{ inputs.config-dir }}
@@ -145,6 +146,7 @@ jobs:
         uses: ./_pipeline-tools-action  # zizmor: ignore[self-repository]
         with:
           version: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+          repository: ${{ job.workflow_repository }}
           nipoppy-version: ${{ inputs.upcoming-nipoppy-version }}
           tiers: compatibility
           config-dir: ${{ inputs.config-dir }}

@@ -14,8 +14,11 @@ name: Nipoppy pipeline checks
 description: Validate Nipoppy pipeline configs and summarize the result.
 inputs:
   version:
-    description: nipoppy-pipeline-tools release on PyPI, or a full commit SHA of nipoppy/pipeline-tools.
+    description: nipoppy-pipeline-tools release on PyPI, or a full commit SHA of the repository input.
     required: true
+  repository:
+    description: "GitHub repository to install a commit SHA version from, e.g. a fork. Default: nipoppy/pipeline-tools."
+    default: nipoppy/pipeline-tools
   nipoppy-version:
     description: "Nipoppy to install: a release, \"main\", or a full commit SHA of nipoppy/nipoppy. Default: the version that comes with nipoppy-pipeline-tools."
     default: ""
@@ -23,7 +26,7 @@ inputs:
     description: "Comma-separated tiers to run, from: [static, simulation, end-to-end, publication, compatibility]. Default: static,simulation."
     default: static,simulation
   pipelines:
-    description: "Pipeline directories separated by spaces or newlines. Default: every pipeline matched by pipeline_globs in setup.yml."
+    description: "Pipeline directories separated by spaces or newlines, relative to $GITHUB_WORKSPACE (not to repo-root). Default: every pipeline matched by pipeline_globs in setup.yml."
     default: ""
   config-dir:
     description: "Directory with policy.yml and setup.yml. Default: .nipoppy-pipeline-tools in the repo root."
@@ -58,16 +61,20 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
+        REPOSITORY: ${{ inputs.repository }}
         NIPOPPY_VERSION: ${{ inputs.nipoppy-version }}
         VENV: ${{ runner.temp }}/pipeline-tools-venv
       run: |
         set -euo pipefail
         fail() { echo "::error::$*"; exit 2; }
+        python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
+          fail "needs Python 3.11 or later as python3; run actions/setup-python first"
+        [[ $REPOSITORY =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "invalid repository: $REPOSITORY"
         version_re='^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$'
         if [[ $VERSION =~ $version_re ]]; then
           spec="nipoppy-pipeline-tools==$VERSION"
         elif [[ $VERSION =~ ^[0-9a-f]{40}$ ]]; then
-          spec="nipoppy-pipeline-tools @ git+https://github.com/nipoppy/pipeline-tools@$VERSION"
+          spec="nipoppy-pipeline-tools @ git+https://github.com/$REPOSITORY@$VERSION"
         else
           fail "invalid version: $VERSION"
         fi
