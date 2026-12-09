@@ -81,11 +81,17 @@ class MirrorIndex(_Model):
     def read(cls, path: str | Path) -> MirrorIndex:
         """Read ``index.json`` at ``path``.
 
-        Raises ValueError if its major ``schema_version`` differs.
+        Raises ValueError if it is invalid or its major ``schema_version`` differs.
         """
-        data = require_major_version(
-            json.loads(Path(path).read_text()), INDEX_SCHEMA_VERSION, str(path)
-        )
+        return cls.parse(Path(path).read_bytes(), str(path))
+
+    @classmethod
+    def parse(cls, content: str | bytes, name: str = INDEX_FILENAME) -> MirrorIndex:
+        """Parse the contents of ``index.json``; ``name`` is used in errors.
+
+        Raises ValueError if it is invalid or its major ``schema_version`` differs.
+        """
+        data = require_major_version(json.loads(content), INDEX_SCHEMA_VERSION, name)
         return cls.model_validate(data)
 
 
