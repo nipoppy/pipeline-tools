@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -11,6 +10,8 @@ from nipoppy.env import PipelineTypeEnum
 from nipoppy.layout import DatasetLayout
 from nipoppy.utils.utils import load_json
 from packaging.version import InvalidVersion, Version
+
+from nipoppy_pipeline_tools.git import tracked_files
 
 CONFIG_FILENAME = DatasetLayout.fname_pipeline_config
 
@@ -73,7 +74,7 @@ def discover_bundles(repo_root: str | Path, globs: list[str]) -> list[Bundle]:
     repo, bundles whose ``config.json`` isn't tracked are left out.
     """
     repo_root = Path(repo_root)
-    tracked = _tracked_files(repo_root)
+    tracked = tracked_files(repo_root)
     paths = {
         p
         for pattern in globs
@@ -150,26 +151,3 @@ def _previous_version(bundle: Bundle, bundles: list[Bundle]) -> Bundle | None:
 
 def _string(value: object) -> str:
     return value if isinstance(value, str) else ""
-
-
-def _tracked_files(repo_root: Path) -> set[Path] | None:
-    """Return the resolved paths of git-tracked files, or None outside a git repo."""
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(repo_root), "ls-files", "-z", "--full-name"],
-            capture_output=True,
-            check=True,
-        )
-        top = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return {
-        (Path(top) / name).resolve()
-        for name in result.stdout.decode().split("\0")
-        if name
-    }

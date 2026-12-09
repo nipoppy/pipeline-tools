@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 from contextlib import ExitStack
 from dataclasses import dataclass
 from enum import Enum
@@ -42,6 +41,7 @@ from nipoppy_pipeline_tools.findings import (
     Report,
     Tier,
 )
+from nipoppy_pipeline_tools.git import GitError, changed_files, git_or_none
 from nipoppy_pipeline_tools.markdown import merge_reports, render_markdown
 from nipoppy_pipeline_tools.nipoppy_cli import upload_pipeline
 from nipoppy_pipeline_tools.schemas.zenodo_ids import ZENODO_IDS_FILENAME, ZenodoIds
@@ -83,35 +83,12 @@ def _sha256(path: Path | None) -> str | None:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _git(repo_root: Path, *args: str) -> str | None:
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(repo_root), *args],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return result.stdout.strip()
-
-
 def _changed_files(repo_root: Path, ref: str) -> list[str]:
-    """Return files changed since the merge base with ``ref``, relative to the root."""
-    if ref.startswith("-"):
-        raise SetupError(f"--changed-since: invalid ref {ref!r}.")
+    """Return ``changed_files``, raising SetupError if git can't tell."""
     try:
-        result = subprocess.run(
-            ["git", "-C", str(repo_root), "diff", "--name-only", "-z", "--relative"]
-            + ["--merge-base", ref, "--"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (OSError, subprocess.CalledProcessError) as error:
-        detail = getattr(error, "stderr", "") or error
-        raise SetupError(f"--changed-since {ref}: {str(detail).strip()}") from None
-    return [name for name in result.stdout.split("\0") if name]
+        return changed_files(repo_root, ref)
+    except (GitError, ValueError) as error:
+        raise SetupError(f"--changed-since {ref}: {error}") from None
 
 
 def _is_under(file: str, directory: str) -> bool:
@@ -398,12 +375,12 @@ def _run(
             {(b.pipeline_name, b.pipeline_version) for b in all_bundles}
         )
     )
-    status = _git(repo_root, "status", "--porcelain")
+    status = git_or_none(repo_root, "status", "--porcelain")
     report = Report(
         tool_version=__version__,
         nipoppy_version=package_version("nipoppy"),
         tiers_requested=[t.value for t in tiers],
-        git_commit=_git(repo_root, "rev-parse", "HEAD") or None,
+        git_commit=git_or_none(repo_root, "rev-parse", "HEAD") or None,
         git_dirty=None if status is None else bool(status),
         policy_sha256=_sha256(config.policy_path),
         setup_sha256=_sha256(config.setup_path),

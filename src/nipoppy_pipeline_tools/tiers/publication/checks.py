@@ -8,8 +8,6 @@ an unreachable Zenodo is a blocking finding, not a skip.
 
 from __future__ import annotations
 
-import subprocess
-
 import httpx
 from nipoppy.zenodo_api import ZenodoAPIError
 
@@ -19,6 +17,7 @@ from nipoppy_pipeline_tools.findings import (
     PipelineReport,
     TierStatus,
 )
+from nipoppy_pipeline_tools.git import GitError, git
 from nipoppy_pipeline_tools.schemas.zenodo_ids import ZENODO_IDS_FILENAME, ZenodoIds
 from nipoppy_pipeline_tools.tiers.base import CheckContext, register_check
 from nipoppy_pipeline_tools.zenodo import ZenodoClient
@@ -160,9 +159,11 @@ def check_clean_tree(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     if not ctx.require_clean_tree:
         return []
     try:
-        branch = _git(ctx, "rev-parse", "--abbrev-ref", "HEAD")
-        changes = _git(ctx, "status", "--porcelain", "--", str(bundle.path.resolve()))
-    except (OSError, subprocess.CalledProcessError) as error:
+        branch = git(ctx.repo_root, "rev-parse", "--abbrev-ref", "HEAD")
+        changes = git(
+            ctx.repo_root, "status", "--porcelain", "--", str(bundle.path.resolve())
+        )
+    except GitError as error:
         return [Finding(check_id, f"Can't read the git state: {error}")]
     findings = []
     if branch != ctx.default_branch:
@@ -181,13 +182,3 @@ def check_clean_tree(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
             )
         )
     return findings
-
-
-def _git(ctx: CheckContext, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(ctx.repo_root), *args],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return result.stdout.strip()
