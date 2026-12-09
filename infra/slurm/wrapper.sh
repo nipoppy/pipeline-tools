@@ -82,10 +82,27 @@ do_stage() {
     printf '%s\n' "${job##*/}"
 }
 
+# Take the job's lock on fd 9 with flock options, e.g. -n to fail at once if
+# it is held. Prefetch holds it, and so does what it starts, so that cancel
+# doesn't delete the job under them.
+lock_job() {
+    exec 9>>"$job/.lock"
+    flock "$@" 9
+}
+
 do_prefetch() {
     job_arg
+    lock_job -n || die "job $job_id is already being prefetched"
     [[ ! -e $job/prefetched && -z $(slurm_id) ]] || die "job $job_id was already prefetched"
-    "$PC_LIB/prefetch.sh" "$job"
+    # Killing the ssh client doesn't always stop this, so a cancel that came
+    # meanwhile only marks the job, and the job is deleted here.
+    local rc=0
+    "$PC_LIB/prefetch.sh" "$job" || rc=$?
+    if [[ -e $job/cancelled ]]; then
+        rm -rf -- "$job"
+        die "job $job_id was cancelled"
+    fi
+    ((rc == 0)) || exit "$rc"
     : >"$job/prefetched"
 }
 
@@ -170,8 +187,11 @@ do_cancel() {
     if [[ -n $id ]]; then
         scancel "$id"
         log "cancelled Slurm job $id"
-    else
+    elif lock_job -n; then
         rm -rf -- "$job"
+    else
+        : >"$job/cancelled"
+        log "job $job_id is being prefetched; it is deleted when that ends"
     fi
 }
 
