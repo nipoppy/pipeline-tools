@@ -16,7 +16,7 @@ GitHub ─► runner on the VM ─ssh (restricted key)─► robot node: wrapper
 | `prune-cache.sh` | cluster | Deletes the least recently used cache entries, after each prefetch |
 | `common.sh`, `cluster.conf.example` | cluster | Settings |
 | `install.sh` | cluster | Installs or updates all of the above |
-| `../scripts/cache-fetch.sh`, `../scripts/lib.sh` | both | The same cache script, validators and job environment as on the VM |
+| `../scripts/cache-fetch.sh`, `../scripts/lib.sh` | both | The same cache script, defaults, helpers, validators and job environment as on the VM |
 | `../scripts/slurm-submit.sh` | VM | Called by `submit.sh`: drives the actions over SSH |
 
 ## Wrapper actions

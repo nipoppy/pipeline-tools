@@ -1,6 +1,17 @@
 # shellcheck shell=bash
-# Logging and input validation, shared by the end-to-end scripts on the VM and
-# on the Slurm cluster. Sourced, not run.
+# Defaults, logging, helpers and input validation, shared by the end-to-end
+# scripts on the VM and on the Slurm cluster. Sourced, not run, by common.sh
+# before host.conf or cluster.conf, which can override the defaults.
+
+# --- Defaults shared by the VM and the cluster --------------------------------
+# shellcheck disable=SC2034  # used by the scripts that source this file
+{
+    LOG_MAX_MB=20  # bigger log files aren't sent back with the results
+    PIPELINE_TOOLS_PACKAGE=nipoppy-pipeline-tools
+    PIPELINE_TOOLS_GIT_URL=https://github.com/nipoppy/pipeline-tools.git
+    TOOLS_REQUIREMENTS="openneuro-py templateflow"  # the venv of cache-fetch.sh
+    UV_VERSION=""  # uv release to install, e.g. 0.9.5. Empty: the latest.
+}
 
 log() { printf '[%s] %s\n' "${0##*/}" "$*" >&2; }
 

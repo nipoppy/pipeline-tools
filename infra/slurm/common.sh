@@ -23,8 +23,6 @@ MODULES="StdEnv apptainer"
 # Python of the venvs: a uv-managed build, not a module. Alliance's Python
 # modules refuse PyPI's manylinux wheels, so pip and uv would compile packages.
 PYTHON_VERSION=3.14
-# uv release installed by install.sh, e.g. 0.9.5. Empty: the latest release.
-UV_VERSION=""
 # Upper limits on what a job may ask for.
 MAX_MEM_MB=65536
 MAX_CPUS=16
@@ -38,11 +36,8 @@ MAX_INPUT_MB=200
 # Job directories, with the full study, are kept for inspection after their
 # results are sent. The next stage deletes those older than this.
 JOB_MAX_AGE_DAYS=30
-LOG_MAX_MB=20
-PIPELINE_TOOLS_PACKAGE=nipoppy-pipeline-tools
-PIPELINE_TOOLS_GIT_URL=https://github.com/nipoppy/pipeline-tools.git
-TOOLS_REQUIREMENTS="openneuro-py templateflow"
 
+# lib.sh adds the defaults shared with the runner VM.
 # shellcheck source=../scripts/lib.sh
 source "$PC_LIB/lib.sh"
 

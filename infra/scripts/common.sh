@@ -19,18 +19,14 @@ CONTAINERS_MAX_GB=100
 DATA_MAX_GB=40
 MIN_FREE_GB=25
 JOB_MEMORY_RESERVE_GB=4
-LOG_MAX_MB=20
-PIPELINE_TOOLS_PACKAGE=nipoppy-pipeline-tools
-PIPELINE_TOOLS_GIT_URL=https://github.com/nipoppy/pipeline-tools.git
-TOOLS_REQUIREMENTS="openneuro-py templateflow"
 TEMPLATEFLOW_PREFETCH="all"
-UV_VERSION=""
 ALLOWED_WORKFLOWS=""
 E2E_BACKEND=local                         # local: run on this host; slurm: on a cluster
 SLURM_HOST=""                             # the cluster's robot node
 SLURM_USER=""                             # the cluster account
 SLURM_POLL_SECONDS=60
 
+# lib.sh adds the defaults shared with the cluster.
 # shellcheck source=lib.sh
 source "${BASH_SOURCE[0]%/*}/lib.sh"
 
