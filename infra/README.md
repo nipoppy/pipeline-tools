@@ -16,7 +16,7 @@ Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and
 | `scripts/slurm-submit.sh` | Runs the job on the Slurm cluster over SSH (`E2E_BACKEND=slurm`) |
 | `scripts/run-e2e.sh` | Runs the CLI in a fresh job directory as the job user |
 | `scripts/cache-fetch.sh` | The only way into the caches (images by digest, OpenNeuro, TemplateFlow) |
-| `scripts/common.sh`, `scripts/lib.sh` | Settings of the VM; logging and validators shared with the cluster |
+| `scripts/common.sh`, `scripts/lib.sh` | Settings of the VM; logging, validators and the job's environment, shared with the cluster |
 | `scripts/prune-caches.sh` | Nightly cron: prunes caches by size, least recently used first |
 | `scripts/self-test.sh` | Host health check, run by the weekly heartbeat |
 | `config/` | Examples for `/etc/pipeline-tools/host.conf` and `registry-allowlist` |

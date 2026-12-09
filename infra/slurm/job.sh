@@ -35,30 +35,10 @@ run_minutes=$((10#$slurm_minutes > 20 ? 10#$slurm_minutes - 10 : 10#$slurm_minut
 tmp=${SLURM_TMPDIR:-$job/tmp}
 mkdir -p "$job"/{out,work,home,tmp,cache/apptainer} "$tmp"
 
-base_env=(
-    "HOME=$job/home"
-    "PATH=$TOOLS_PATH"
-    "LANG=C.UTF-8"
-    "TMPDIR=$tmp"
-)
-# APPTAINER_* variables act as command-line flags for every apptainer call made
-# by Nipoppy: no host environment, no home, no host /tmp, no network.
-# TemplateFlow in the container must not try to update its read-only cache.
-run_env=(
-    "${base_env[@]}"
-    "PATH=$job/venv/bin:$TOOLS_PATH"
-    "APPTAINER_CACHEDIR=$job/cache/apptainer"
-    "APPTAINER_TMPDIR=$tmp"
-    "APPTAINER_CONTAINALL=1"
-    "APPTAINER_CLEANENV=1"
-    "APPTAINER_NO_HOME=1"
-    "APPTAINER_NET=1"
-    "APPTAINER_NETWORK=none"
-    "APPTAINERENV_TEMPLATEFLOW_AUTOUPDATE=0"
-    "PIPELINE_TOOLS_CACHE_FETCH=$PC_LIB/cache-fetch.sh --lookup-only"
-    "PIPELINE_TOOLS_E2E_INPUTS=$job/inputs.json"
+set_run_env "$job" "$tmp" "$TOOLS_PATH" \
+    "PIPELINE_TOOLS_CACHE_FETCH=$PC_LIB/cache-fetch.sh --lookup-only" \
+    "PIPELINE_TOOLS_E2E_INPUTS=$job/inputs.json" \
     "PIPELINE_TOOLS_MOUNT_ROOT=$MOUNT_ROOT"
-)
 config_args=()
 [[ -d $job/input/config ]] && config_args=(--config-dir "$job/input/config")
 

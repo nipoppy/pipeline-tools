@@ -16,7 +16,7 @@ GitHub ─► runner on the VM ─ssh (restricted key)─► robot node: wrapper
 | `prune-cache.sh` | cluster | Deletes the least recently used cache entries, after each prefetch |
 | `common.sh`, `cluster.conf.example` | cluster | Settings |
 | `install.sh` | cluster | Installs or updates all of the above |
-| `../scripts/cache-fetch.sh`, `../scripts/lib.sh` | both | The same cache script and validators as on the VM |
+| `../scripts/cache-fetch.sh`, `../scripts/lib.sh` | both | The same cache script, validators and job environment as on the VM |
 | `../scripts/slurm-submit.sh` | VM | Called by `submit.sh`: drives the actions over SSH |
 
 ## Wrapper actions
@@ -72,7 +72,7 @@ The job then reads the digests from `inputs.json` (`$PIPELINE_TOOLS_E2E_INPUTS`)
 
 `job.sh` runs on a compute node, without internet. It loads `MODULES`, then runs `nipoppy-pipeline-tools check --tiers end-to-end` as `run-e2e.sh` does on the VM, with:
 
-- the same `APPTAINER_*` variables: no host environment, no home, no network;
+- the same environment as on the VM (`set_run_env` in `lib.sh`), with its `APPTAINER_*` variables: no host environment, no home, no network;
 - `APPTAINERENV_TEMPLATEFLOW_AUTOUPDATE=0`, so TemplateFlow doesn't try to write the cache;
 - `PIPELINE_TOOLS_CACHE_FETCH="cache-fetch.sh --lookup-only"`, which prints a cached path or fails, and never downloads;
 - `PIPELINE_TOOLS_MOUNT_ROOT=$CACHE_ROOT`, so the `/opt/pipeline-tools/...` variables in `setup.yml` point to the cache;
