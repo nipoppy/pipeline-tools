@@ -68,21 +68,8 @@ installed=$(install_pipeline_tools "$spec" "$job/venv" "$job/pipeline-tools-src"
 config_args=()
 [[ -d $job/input/config ]] && config_args=(--config-dir "$job/input/config")
 
-# APPTAINER_* variables act as command-line flags for every apptainer call made
-# by Nipoppy: no host environment, no home, no host /tmp, no network.
-run_env=(
-    "${base_env[@]}"
-    "PATH=$job/venv/bin:/usr/local/bin:/usr/bin:/bin"
-    "APPTAINER_CACHEDIR=$job/cache/apptainer"
-    "APPTAINER_TMPDIR=$job/tmp"
-    "APPTAINER_CONTAINALL=1"
-    "APPTAINER_CLEANENV=1"
-    "APPTAINER_NO_HOME=1"
-    "APPTAINER_NET=1"
-    "APPTAINER_NETWORK=none"
-    "APPTAINERENV_TEMPLATEFLOW_AUTOUPDATE=0"  # disable autoupdates
+set_run_env "$job" "$job/tmp" /usr/local/bin:/usr/bin:/bin \
     "PIPELINE_TOOLS_CACHE_FETCH=sudo -n -u $CACHE_USER $PC_LIB/cache-fetch.sh"
-)
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log "running the end-to-end tier on: $pipeline"

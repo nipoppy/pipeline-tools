@@ -41,6 +41,34 @@ install_pipeline_tools() {
     printf '%s\n' "$installed"
 }
 
+# set_run_env JOB TMP PATH_DIRS [VAR=VALUE...]: set the array run_env to the
+# environment of the end-to-end CLI for the job directory JOB. PATH is the job's
+# venv, then PATH_DIRS. The VAR=VALUE entries are appended.
+# shellcheck disable=SC2034  # run_env is used by the sourcing scripts
+set_run_env() {
+    local job=$1 tmp=$2 path_dirs=$3
+    shift 3
+    # APPTAINER_* variables act as command-line flags for every apptainer call
+    # made by Nipoppy: no host environment, no home, no host /tmp, no network.
+    # TemplateFlow in the container must not try to update its read-only cache.
+    run_env=(
+        "HOME=$job/home"
+        "PATH=$job/venv/bin:$path_dirs"
+        "LANG=C.UTF-8"
+        "TMPDIR=$tmp"
+        "PYTHONUNBUFFERED=1"
+        "APPTAINER_CACHEDIR=$job/cache/apptainer"
+        "APPTAINER_TMPDIR=$tmp"
+        "APPTAINER_CONTAINALL=1"
+        "APPTAINER_CLEANENV=1"
+        "APPTAINER_NO_HOME=1"
+        "APPTAINER_NET=1"
+        "APPTAINER_NETWORK=none"
+        "APPTAINERENV_TEMPLATEFLOW_AUTOUPDATE=0"
+        "$@"
+    )
+}
+
 # prune_entries MAX_GB ENTRY...: delete the least recently used entries (by
 # modification time) until the total size is at most MAX_GB. Entries modified
 # at or after the epoch time KEEP_SINCE (default: never) are counted but kept.
