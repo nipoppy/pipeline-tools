@@ -37,7 +37,7 @@ e2e_lock_is_held || die "the end-to-end lock isn't held; start this through subm
 kill_own_strays
 wipe_dir_contents "$JOBS_ROOT"
 
-job=$(mktemp -d "$JOBS_ROOT/job.XXXXXXXX")
+job=$(mktemp -d "$JOBS_ROOT/job-XXXXXXXX")
 # shellcheck disable=SC2329  # called by the EXIT trap
 cleanup() {
     kill_own_strays

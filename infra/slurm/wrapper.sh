@@ -63,9 +63,9 @@ do_stage() {
     valid_pipeline "${pipelines[0]}" || die "invalid pipeline: ${pipelines[0]}"
 
     mkdir -p -- "$JOBS_ROOT"
-    find "$JOBS_ROOT" -mindepth 1 -maxdepth 1 -name 'job.*' -mtime +"$JOB_MAX_AGE_DAYS" \
+    find "$JOBS_ROOT" -mindepth 1 -maxdepth 1 -name 'job-*' -mtime +"$JOB_MAX_AGE_DAYS" \
         -exec rm -rf -- {} + 2>/dev/null || true
-    job=$(mktemp -d "$JOBS_ROOT/job.$(date +%Y%m%d_%H%M)-$(job_label "${pipelines[0]}").XXXXXXXXXX")
+    job=$(mktemp -d "$JOBS_ROOT/job-$(date +%Y%m%d_%H%M)-$(job_label "${pipelines[0]}")-XXXXXXXXXX")
     trap 'rc=$?; rm -rf -- "$job"; audit "$rc"' EXIT
     local limit=$((MAX_INPUT_MB * 1024 * 1024))
     head -c "$((limit + 1))" >"$job/input.tar"

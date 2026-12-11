@@ -34,11 +34,11 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 | `cancel JOB` | | | `scancel` if submitted, else deletes the job directory |
 | `results JOB` | | tar of the job's `out/` | Keeps the job directory, with the full Nipoppy study under `work/`, for `JOB_MAX_AGE_DAYS` (default 30) |
 
-`JOB` must be a job id as `stage` prints it, `job.<YYYYMMDD_HHMM>-<label>.<10 letters or digits>` (see below), and a directory that `stage` made. The wrapper never runs a command or script that the VM sends. The job script is the wrapper's own `job.sh`, and its arguments are validated values. The Slurm resources come from the `e2e-inputs` output, as whole numbers: exactly the steps' `hpc.json`, with `setup.yml` for what it doesn't set. `prefetch` logs them and where they came from. They are cut to `MAX_MEM_MB`, `MAX_CPUS`, `MAX_TIME_MINUTES` and to the job's `--timeout-minutes`. Each action is logged with the caller's address and exit code in `wrapper.log`, next to the jobs directory.
+`JOB` must be a job id as `stage` prints it, `job-<YYYYMMDD_HHMM>-<label>-<10 letters or digits>` (see below), and a directory that `stage` made. The wrapper never runs a command or script that the VM sends. The job script is the wrapper's own `job.sh`, and its arguments are validated values. The Slurm resources come from the `e2e-inputs` output, as whole numbers: exactly the steps' `hpc.json`, with `setup.yml` for what it doesn't set. `prefetch` logs them and where they came from. They are cut to `MAX_MEM_MB`, `MAX_CPUS`, `MAX_TIME_MINUTES` and to the job's `--timeout-minutes`. Each action is logged with the caller's address and exit code in `wrapper.log`, next to the jobs directory.
 
 ## Job directory
 
-`JOBS_ROOT/<job id>/` (on `/scratch`). The job id is the start time in the cluster's local time, like every time the scripts write, the pipeline's directory name and a random string, e.g. `job.20261207_1030-mriqc-24.0.2.Gwr7FKdrqZ`; the Slurm job's name is `JOB_NAME_PREFIX` plus the job id.
+`JOBS_ROOT/<job id>/` (on `/scratch`). The job id is the start time in the cluster's local time, like every time the scripts write, the pipeline's directory name and a random string, e.g. `job-20261207_1030-mriqc-24.0.2-Gwr7FKdrqZ`; the Slurm job's name is `JOB_NAME_PREFIX` plus the job id.
 
 | Path | Written by | What |
 | --- | --- | --- |
