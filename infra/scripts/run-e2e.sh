@@ -29,9 +29,10 @@ valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
 valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 
-# Every job-user process must be started under the lock; otherwise killing
-# leftovers below could hit another job.
-e2e_lock_is_held || die "the end-to-end lock isn't held; start this through submit.sh"
+# Every job-user process must be started under the exclusive lock; otherwise
+# killing leftovers below could hit another job.
+e2e_lock_is_held_exclusively ||
+    die "the end-to-end lock isn't held exclusively; start this through submit.sh"
 
 # Start clean: leftovers of a job that was killed hard are removed here.
 kill_own_strays

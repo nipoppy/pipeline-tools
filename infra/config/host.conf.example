@@ -7,7 +7,7 @@
 # Cache size limits, in GB (see prune-caches.sh). TemplateFlow and licenses are
 # never pruned.
 # Budget for a 250 GB volume: TemplateFlow ~15, containers 100, data 40,
-# job scratch ~60 (one job at a time), 25 kept free.
+# job scratch ~60 (one local job at a time), 25 kept free.
 CONTAINERS_MAX_GB=100
 DATA_MAX_GB=40
 
@@ -43,8 +43,8 @@ TOOLS_REQUIREMENTS="openneuro-py templateflow"
 # it.
 TEMPLATEFLOW_PREFETCH="all"
 
-# Where end-to-end jobs run: "local" on this host, or "slurm" as Slurm jobs on
-# a cluster (see infra/slurm/README.md).
+# Where end-to-end jobs run: "local" on this host, one at a time, or "slurm" as
+# Slurm jobs on a cluster (see infra/slurm/README.md), one per runner at once.
 E2E_BACKEND=local
 
 # With E2E_BACKEND=slurm: the cluster's robot node and the account to log in

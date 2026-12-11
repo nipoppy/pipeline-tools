@@ -1,6 +1,6 @@
 # End-to-end jobs on a Slurm cluster
 
-With `E2E_BACKEND=slurm` in `/etc/pipeline-tools/host.conf`, the end-to-end runner VM doesn't run pipelines itself. It sends each job to an Alliance cluster, where the job runs as a Slurm job on a compute node. The VM stays the GitHub runner: the workflow, the runner, the hooks and the host lock are unchanged.
+With `E2E_BACKEND=slurm` in `/etc/pipeline-tools/host.conf`, the end-to-end runner VM doesn't run pipelines itself. It sends each job to an Alliance cluster, where the job runs as a Slurm job on a compute node. The VM stays the GitHub runner: the workflow, the runners and the hooks are unchanged. The host lock is taken shared, so each runner on the VM can have a job on the cluster at once (see Several runners in [`../README.md`](../README.md#several-runners)).
 
 ```text
 GitHub ─► runner on the VM ─ssh (restricted key)─► robot node: wrapper.sh ─sbatch─► compute node (offline)
@@ -90,7 +90,7 @@ Run it by hand to prune now. The limits count bytes, not files: watch the `/proj
 
 ## VM side
 
-`submit.sh` takes the host lock, then runs `slurm-submit.sh`, which:
+`submit.sh` takes the host lock shared, then runs `slurm-submit.sh`, which:
 
 1. pipes the input tar to `stage`;
 2. runs `prefetch` and `submit`;

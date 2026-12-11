@@ -26,9 +26,9 @@ fi
 home=$(getent passwd "$(id -un)" | cut -d: -f6)
 [[ $home == /home/?* ]] && wipe_dir_contents "$home"
 
-if exec 9<"$LOCK_FILE" && flock -w 60 9; then
+if take_cleanup_lock; then
     (cd / && sudo -n -u "$JOB_USER" "$PC_LIB/job-cleanup.sh") || log "job user cleanup failed"
 else
-    log "another runner's job holds the lock; its own run cleans up the job user"
+    log "another runner's job holds the end-to-end lock; not cleaning up the job user"
 fi
 exit 0

@@ -6,7 +6,7 @@
 #    not in ALLOWED_WORKFLOWS.
 # 2. Deletes earlier jobs' workspaces and the runner user's home contents.
 # 3. Kills leftover job-user processes and deletes job directories, if no other
-#    runner's job holds the end-to-end lock.
+#    runner's job holds the end-to-end lock (see take_cleanup_lock).
 set -euo pipefail
 # shellcheck source=../scripts/common.sh
 source /usr/local/lib/pipeline-tools/common.sh
@@ -42,9 +42,8 @@ fi
 home=$(getent passwd "$(id -un)" | cut -d: -f6)
 [[ $home == /home/?* ]] && wipe_dir_contents "$home"
 
-exec 9<"$LOCK_FILE"
-if flock -w 60 9; then
+if take_cleanup_lock; then
     (cd / && sudo -n -u "$JOB_USER" "$PC_LIB/job-cleanup.sh")
 else
-    log "another runner's job holds the lock; its own run cleans up the job user"
+    log "another runner's job holds the end-to-end lock; not cleaning up the job user"
 fi

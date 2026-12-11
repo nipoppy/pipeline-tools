@@ -35,7 +35,9 @@ if [[ -r /etc/pipeline-tools/host.conf ]]; then
     source /etc/pipeline-tools/host.conf
 fi
 
-LOCK_FILE=$LOCK_DIR/e2e.lock          # one heavy job at a time
+# Local jobs take it exclusively, one at a time. Slurm jobs take it shared, so
+# each runner can have one running; cleanup needs it exclusively.
+LOCK_FILE=$LOCK_DIR/e2e.lock
 CACHE_LOCK_FILE=$LOCK_DIR/cache.lock  # cache writes vs prune
 REGISTRY_ALLOWLIST=/etc/pipeline-tools/registry-allowlist
 SLURM_KEY=/etc/pipeline-tools/ssh/id_ed25519-cc_robot  # readable by RUNNERS_GROUP only
@@ -44,20 +46,35 @@ TOOLS_VENV=$PC_LIB/venv                 # openneuro-py and templateflow
 TOOLS_PATH=/usr/local/bin:/usr/bin:/bin  # PATH of cache-fetch.sh
 LICENSE_FILE=$MOUNT_ROOT/licenses/freesurfer.txt
 
-# True if some process holds the end-to-end lock. Reads /proc/locks, so it
-# works for users that can't open the lock file.
-e2e_lock_is_held() {
+# True if some process holds the end-to-end lock exclusively. Reads
+# /proc/locks, so it works for users that can't open the lock file.
+e2e_lock_is_held_exclusively() {
     local dev inode id
     read -r dev inode < <(stat -c '%d %i' "$LOCK_FILE" 2>/dev/null) || return 1
     # /proc/locks names the file MAJOR:MINOR:INODE, with the device in hex.
     printf -v id '%02x:%02x:%s' \
         $((((dev >> 8) & 0xfff) | ((dev >> 32) & ~0xfff))) \
         $(((dev & 0xff) | ((dev >> 12) & ~0xff))) "$inode"
-    grep -q " FLOCK .* $id " /proc/locks
+    # WRITE is an exclusive flock, READ a shared one.
+    grep -Eq " FLOCK +ADVISORY +WRITE .* $id " /proc/locks
+}
+
+# Take the end-to-end lock exclusively on fd 9, for the hooks' cleanup. With
+# E2E_BACKEND=slurm, other runners' jobs may hold it shared for hours, so it
+# doesn't wait; locally, it waits up to a minute for a job that is ending.
+# Returns non-zero if the lock is taken.
+take_cleanup_lock() {
+    exec 9<"$LOCK_FILE" || return 1
+    if [[ $E2E_BACKEND == slurm ]]; then
+        flock -n 9
+    else
+        flock -w 60 9
+    fi
 }
 
 # Kill every process of the current user except this shell and its ancestors.
-# Only call this while the end-to-end lock is held, so no other job is running.
+# Only call this while the end-to-end lock is held exclusively, so no other job
+# is running.
 kill_own_strays() {
     local -A keep=()
     local p=$$ pid round

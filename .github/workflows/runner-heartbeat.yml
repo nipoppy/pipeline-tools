@@ -1,5 +1,5 @@
-# Weekly check that the end-to-end VM runner is online and healthy. Opens an
-# issue if it isn't, and closes it once it is again.
+# Weekly check that the end-to-end VM runners are online and healthy. Opens an
+# issue if one isn't, and closes it once they all are again.
 #
 # Call it from a repo in each org that has a runner registered:
 #
@@ -8,6 +8,8 @@
 #     heartbeat:
 #       uses: nipoppy/pipeline-tools/.github/workflows/runner-heartbeat.yml@vX.Y.Z
 #       permissions: {actions: read, issues: write}
+#       # with an org's several runners, each with its own label:
+#       # with: {runner-labels: '["e2e-1", "e2e-2"]'}
 name: runner-heartbeat
 
 on:
@@ -19,20 +21,33 @@ on:
         description: How long ping may wait for the runner (it may be busy), at most 300.
         type: number
         default: 120
+      runner-labels:
+        description: 'JSON list of labels, one per runner to ping, e.g. ["e2e-1", "e2e-2"]. Default: ["e2e"], any one runner.'
+        type: string
+        default: '["e2e"]'
   workflow_call:
     inputs:
       max-wait-minutes:
         description: "How long ping may wait for the runner (it may be busy), at most 300 so that the alert still goes out before the job's timeout. Default: 120."
         type: number
         default: 120
+      runner-labels:
+        description: 'JSON list of labels, one per runner to ping, e.g. ["e2e-1", "e2e-2"], as given to install-runner.sh --labels. Default: ["e2e"], any one runner.'
+        type: string
+        default: '["e2e"]'
 
 permissions: {}
 
 jobs:
   ping:
-    name: ping
-    runs-on: [self-hosted, e2e]
+    name: ping (${{ matrix.label }})
+    runs-on: [self-hosted, e2e, "${{ matrix.label }}"]
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # schedule runs have no inputs
+        label: ${{ fromJSON(inputs.runner-labels || '["e2e"]') }}
     steps:
       - name: Host self-test
         run: cd / && sudo -n -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh
@@ -56,35 +71,50 @@ jobs:
           ATTEMPT: ${{ github.run_attempt }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           MAX_WAIT: ${{ inputs.max-wait-minutes || 120 }}
+          LABELS: ${{ inputs.runner-labels || '["e2e"]' }}
         run: |
           set -euo pipefail
           [[ $MAX_WAIT =~ ^[0-9]+$ ]] && ((MAX_WAIT <= 300)) ||
             { echo "::error::max-wait-minutes must be at most 300"; exit 1; }
           title="End-to-end runner offline or unhealthy"
+          n_runners=$(jq length <<<"$LABELS")
           deadline=$(($(date +%s) + MAX_WAIT * 60))
-          state=""
           while :; do
-            # Called from another workflow, the job is named "<caller job> / ping".
-            state=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
-              --jq '[.jobs[] | select(.name == "ping" or (.name | endswith(" / ping")))][0]
-                    | "\(.status) \(.conclusion // "")"')
-            case $state in
-              "completed success") result=ok; break ;;
-              completed*) result="ping failed (${state#completed }): the host self-test found a problem"; break ;;
-            esac
-            if (($(date +%s) > deadline)); then
-              result="ping didn't run within $MAX_WAIT minutes (status: ${state:-unknown}): the runner is offline or busy"
-              break
-            fi
+            # One "ping (<label>)" job per runner; called from another workflow,
+            # they are named "<caller job> / ping (<label>)".
+            states=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+              --jq '.jobs[] | select(.name | test("(^| / )ping \\(.*\\)$"))
+                    | "\(.name | sub(".*ping \\("; "") | rtrimstr(")"))\t\(.status)\t\(.conclusion // "")"')
+            n_done=$(awk -F'\t' '$2 == "completed"' <<<"$states" | grep -c . || true)
+            if ((n_done >= n_runners)); then break; fi
+            if (($(date +%s) > deadline)); then break; fi
             sleep 60
           done
+          problems=()
+          while IFS=$'\t' read -r label status conclusion; do
+            [[ -n $label ]] || continue
+            if [[ $status != completed ]]; then
+              problems+=("$label: ping didn't run within $MAX_WAIT minutes (status: $status), so the runner is offline or busy")
+            elif [[ $conclusion != success ]]; then
+              problems+=("$label: ping failed ($conclusion), so the host self-test found a problem")
+            fi
+          done <<<"$states"
+          if [[ -z $states ]]; then
+            problems+=("no ping job found")
+          fi
+          if ((${#problems[@]})); then
+            result=$(printf '%s; ' "${problems[@]}")
+            result=${result%; }
+          else
+            result=ok
+          fi
 
           issue=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" \
             --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
           if [[ $result == ok ]]; then
-            echo "Runner is online and healthy."
+            echo "Runners are online and healthy."
             if [[ -n $issue ]]; then
-              gh issue close "$issue" --repo "$REPO" --comment "Runner healthy again: $RUN_URL"
+              gh issue close "$issue" --repo "$REPO" --comment "Runners healthy again: $RUN_URL"
             fi
             exit 0
           fi

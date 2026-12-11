@@ -2,7 +2,7 @@
 
 The `end-to-end` tier runs pipelines on real test data on one Alliance cloud VM, through a persistent GitHub self-hosted runner. This directory holds everything needed to build that VM. Nothing here holds a secret, a token or a hostname.
 
-With `E2E_BACKEND=slurm` in `host.conf`, the VM sends each job to a Slurm cluster instead of running it; see [`slurm/README.md`](slurm/README.md). The rest of this page describes the VM, which is the same with either backend.
+With `E2E_BACKEND=slurm` in `host.conf`, the VM sends each job to a Slurm cluster instead of running it; see [`slurm/README.md`](slurm/README.md). Jobs then run in parallel, one per runner registered on the VM (see [Several runners](#several-runners)). The rest of this page describes the VM, which is the same with either backend.
 
 Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and its jobs are capped at RAM minus `JOB_MEMORY_RESERVE_GB`), a 250 GB volume attached as `/dev/vdb`, no GPU, root access, outbound internet. Inbound, only SSH from admin addresses: the runner only makes outbound HTTPS connections.
 
@@ -12,7 +12,7 @@ Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and
 | `provision/setup-host.sh` | Idempotent host setup (packages, users, caches, mounts, sudo rules, cron). Re-run to update |
 | `provision/install-runner.sh` | Registers one runner and installs it as a systemd service |
 | `hooks/job-started.sh`, `hooks/job-completed.sh` | Runner job hooks: refuse forks and workflows not in `ALLOWED_WORKFLOWS`, wipe workspaces and job directories |
-| `scripts/submit.sh` | Called by `e2e.yml`: takes the host lock, hands the job to the job user, or to `slurm-submit.sh` |
+| `scripts/submit.sh` | Called by `e2e.yml`: takes the host lock, exclusively to hand the job to the job user, or shared to hand it to `slurm-submit.sh` |
 | `scripts/slurm-submit.sh` | Runs the job on the Slurm cluster over SSH (`E2E_BACKEND=slurm`) |
 | `scripts/run-e2e.sh` | Runs the CLI in a fresh job directory as the job user |
 | `scripts/job-cleanup.sh` | Kills the job user's leftover processes and wipes the job directories; run by the hooks |
@@ -35,7 +35,7 @@ Shell scripts rather than Ansible: there is one VM, the scripts can be re-run on
 | `e2e-job` | `nipoppy-pipeline-tools`, Nipoppy, the Apptainer containers | The caches and license, read-only, under `/opt/pipeline-tools` | Only `/srv/nipoppy-pipelines-e2e-runner/jobs` |
 | `e2e-cache` | `cache-fetch.sh` (via sudo, arguments validated) | | The caches |
 
-How a job flows: `e2e.yml` checks out the repo as data, then `submit.sh` (runner user) takes the host-wide `flock` and pipes a tar of the checkout to `sudo -u e2e-job run-e2e.sh`. That script installs the pinned CLI into a fresh venv, from PyPI for a release or from this repo's git for a commit SHA, and runs `check --tiers end-to-end`, then sends the report and logs back as a tar on stdout. The runner user and the job user share no files.
+How a job flows: `e2e.yml` checks out the repo as data, then `submit.sh` (runner user) takes the host-wide `flock` exclusively and pipes a tar of the checkout to `sudo -u e2e-job run-e2e.sh`. That script installs the pinned CLI into a fresh venv, from PyPI for a release or from this repo's git for a commit SHA, and runs `check --tiers end-to-end`, then sends the report and logs back as a tar on stdout. The runner user and the job user share no files.
 
 Apptainer is the Ubuntu PPA's non-setuid build. Containers run in unprivileged user namespaces, with no `--fakeroot` (the job user has no subuid range). The job's environment (`set_run_env` in `lib.sh`) sets `APPTAINER_CONTAINALL`, `APPTAINER_CLEANENV`, `APPTAINER_NO_HOME`, `APPTAINER_NET=1` and `APPTAINER_NETWORK=none`. Apptainer reads these as flags on every call Nipoppy makes, so the pipeline gets no host environment, no home, no host `/tmp` and no network. The job user itself still has network access, for PyPI.
 
@@ -101,7 +101,21 @@ Do this once per org that runs the tier, starting with `nipoppy`. No GitHub admi
    For another org, use `--url https://github.com/<org> --name e2e-<org> --user e2e-<org>`.
 5. Add the org's workflows that call `e2e.yml` or `runner-heartbeat.yml` to `ALLOWED_WORKFLOWS` in `/etc/pipeline-tools/host.conf`, as `<org>/<repo>/.github/workflows/<file>@refs/heads/main`. The hook refuses every other job. Callers on `main` only run code that was reviewed, if `main` is protected.
 
-The runner gets the labels `self-hosted, Linux, X64, e2e` and the job hooks. It runs as `actions.runner.<org>.<name>.service`, restarts on failure and updates itself. To remove a runner, run `./config.sh remove --token <removal token>` as its user, in `/srv/nipoppy-pipelines-e2e-runner/runners/<name>`, and `./svc.sh uninstall` as root.
+The runner gets the labels `self-hosted, Linux, X64, e2e`, plus any given with `--labels`, and the job hooks. It runs as `actions.runner.<org>.<name>.service`, restarts on failure and updates itself. To remove a runner, run `./config.sh remove --token <removal token>` as its user, in `/srv/nipoppy-pipelines-e2e-runner/runners/<name>`, and `./svc.sh uninstall` as root.
+
+## Several runners
+
+With `E2E_BACKEND=slurm`, the VM only stages jobs and follows them on the cluster, so it can run several at once: `submit.sh` takes the host lock shared, and each runner runs one job at a time. Register one runner per job that should run at the same time, each with its own name, user and label, e.g. for a second one:
+
+```console
+/usr/local/src/pipeline-tools/infra/provision/install-runner.sh \
+  --url https://github.com/<org> --name <name> --user <user> --labels e2e,<label> \
+  --runner-version <X.Y.Z> --runner-sha256 <sha256>
+```
+
+Each runner needs its own user, because the job hooks wipe the runner user's home before and after every job. The `e2e.yml` jobs run on any free runner with the `e2e` label. To have the heartbeat ping each one, pass the labels as `runner-labels` (see [Heartbeat](#heartbeat)).
+
+The cleanup in the job hooks (leftover job-user processes and job directories) needs the lock exclusively, so it is skipped while other runners' jobs run on the cluster; those jobs don't use the job user. The nightly prune is skipped too. With `E2E_BACKEND=local`, jobs still run one at a time, whatever the number of runners: they share the job user, the jobs directory and the VM's memory.
 
 ## Caches
 
@@ -145,9 +159,9 @@ shred -u /path/to/new/license.txt
 
 ## Heartbeat
 
-`.github/workflows/runner-heartbeat.yml` runs every Monday. A `ping` job runs the self-test on the runner. A GitHub-hosted `watch` job waits for it (by default up to 120 minutes, because the runner may be busy).
+`.github/workflows/runner-heartbeat.yml` runs every Monday. A `ping` job runs the self-test on the runner, or one per label in its `runner-labels` input (a JSON list, default `["e2e"]`: any one runner). A GitHub-hosted `watch` job waits for them (by default up to 120 minutes, because the runners may be busy).
 
-- If ping fails or never starts, watch opens an issue titled "End-to-end runner offline or unhealthy" (or comments on the open one) and fails the run.
+- If a ping fails or never starts, watch opens an issue titled "End-to-end runner offline or unhealthy" (or comments on the open one) and fails the run.
 - The next healthy ping closes the issue.
 
 This uses only the job's `GITHUB_TOKEN`, because listing org runners would need an admin token. Other orgs call the same workflow from a scheduled workflow in one of their repos.
@@ -157,12 +171,12 @@ This uses only the job's `GITHUB_TOKEN`, because listing org runners would need 
 | Symptom | Check |
 | --- | --- |
 | Runner offline | `systemctl status 'actions.runner.*'`, `journalctl -u 'actions.runner.*'`, runner logs in `/srv/nipoppy-pipelines-e2e-runner/runners/<name>/_diag/` |
-| Job waits a long time | Another end-to-end job holds the lock: `lslocks \| grep pipeline-tools`. The wait counts towards the GitHub job's timeout (`timeout-minutes` plus `prefetch-timeout-minutes`) |
+| Job waits a long time | Another end-to-end job holds the lock, or with `E2E_BACKEND=slurm` all runners are busy: `lslocks \| grep pipeline-tools`. The wait counts towards the GitHub job's timeout (`timeout-minutes` plus `prefetch-timeout-minutes`) |
 | `apptainer` fails with user-namespace errors | `sysctl kernel.apparmor_restrict_unprivileged_userns` and `/etc/apparmor.d/apptainer`, then re-run `setup-host.sh` |
 | `--network none` refused | The Apptainer version must allow it for unprivileged users. Run the self-test |
 | Image not allowed | Add the registry prefix to `/etc/pipeline-tools/registry-allowlist` once `policy.yml` allows it |
 | Disk full | `df -h /srv/nipoppy-pipelines-e2e-runner`, lower `*_MAX_GB` in `host.conf`, run `prune-caches.sh` as root |
-| A job left files or processes behind | The next job, hook or nightly prune removes them. By hand: run `sudo -u e2e-job /usr/local/lib/pipeline-tools/job-cleanup.sh` while holding the lock (`flock /run/lock/pipeline-tools/e2e.lock …` as root) |
+| A job left files or processes behind | The next job, hook or nightly prune removes them. By hand: run `sudo -u e2e-job /usr/local/lib/pipeline-tools/job-cleanup.sh` while holding the lock exclusively (`flock /run/lock/pipeline-tools/e2e.lock …` as root, which waits for running jobs) |
 | Hook logs | In the job log ("Set up runner" / "Complete runner" steps) |
 
 ## To verify on the real VM

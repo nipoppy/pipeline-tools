@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Run the end-to-end tier for a workflow job. Runs as the runner user.
 #
-# Takes the host-wide end-to-end lock (one heavy job at a time). With
-# E2E_BACKEND=local, it then hands the input to run-e2e.sh as the job user over
-# a pipe, so the two users share no files: INPUT goes in as a tar on stdin, the
-# outputs come back as a tar on stdout and are unpacked into OUTPUT. With
-# E2E_BACKEND=slurm, slurm-submit.sh runs it on the cluster instead.
+# Takes the host-wide end-to-end lock. With E2E_BACKEND=local, it takes it
+# exclusively (one heavy job at a time), then hands the input to run-e2e.sh as
+# the job user over a pipe, so the two users share no files: INPUT goes in as a
+# tar on stdin, the outputs come back as a tar on stdout and are unpacked into
+# OUTPUT. With E2E_BACKEND=slurm, it takes the lock shared, so each runner can
+# have a job on the cluster at once, and slurm-submit.sh runs the job there.
 #
 # Usage: submit.sh --input DIR --output DIR --pipeline-tools SPEC
 #                  --timeout-minutes N --prefetch-timeout-minutes M -- PIPELINE
@@ -25,10 +26,15 @@ parse_submit_args "$@"
 input=$(realpath -- "$input") output=$(realpath -- "$output")
 cd /  # the job user can't enter the runner's directories
 
+case $E2E_BACKEND in
+    local) lock_mode=-x ;;
+    slurm) lock_mode=-s ;;
+    *) die "invalid E2E_BACKEND in host.conf: $E2E_BACKEND" ;;
+esac
 exec 9<"$LOCK_FILE" || die "can't open $LOCK_FILE"
-if ! flock -n 9; then
-    log "another end-to-end job is running; waiting for the lock"
-    flock 9
+if ! flock -n "$lock_mode" 9; then
+    log "another end-to-end job or a cleanup holds the lock; waiting for it"
+    flock "$lock_mode" 9
 fi
 log "lock acquired"
 
@@ -40,7 +46,6 @@ case $E2E_BACKEND in
             --pipeline-tools "$spec" --timeout-minutes "$minutes" \
             --prefetch-timeout-minutes "$prefetch_minutes" -- "$pipeline"
         ;;
-    *) die "invalid E2E_BACKEND in host.conf: $E2E_BACKEND" ;;
 esac
 
 # Locally, images and data are fetched during the run.
