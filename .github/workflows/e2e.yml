@@ -206,9 +206,14 @@ jobs:
           args=(--title End-to-end --hide-tiers --link "$RUN_URL" --output e2e-summary.md)
           mapfile -t pipelines < <(jq -r '.[]' <<<"$PIPELINES")
           # download-artifact unpacks a lone artifact into artifacts/ itself:
-          # move it into its own directory, named from its report.
+          # move it into its own directory, named after its pipeline.
           if [[ -f artifacts/report.json ]]; then
-            pipeline=$(jq -r '.pipelines[0].path' artifacts/report.json)
+            if ((${#pipelines[@]} == 1)); then
+              pipeline=${pipelines[0]}
+            else
+              # The path in the report is normalized: no trailing slash.
+              pipeline=$(jq -r '.pipelines[0].path' artifacts/report.json)
+            fi
             dir="artifacts/$PREFIX${pipeline//[\/:]/_}"
             mkdir "$dir"
             find artifacts -mindepth 1 -maxdepth 1 ! -path "$dir" -exec mv -t "$dir" {} +
