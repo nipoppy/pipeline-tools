@@ -63,7 +63,7 @@ The directory stays after `results`, so the full study can be inspected on the c
 
 1. Installs the pinned pipeline-tools into `venv/` with uv, as `run-e2e.sh` does on the VM. A commit must be on a branch or tag of `nipoppy/pipeline-tools`.
 2. Runs `nipoppy-pipeline-tools e2e-inputs` on the staged repo, which resolves each image tag to a digest.
-3. Fetches every item into the cache with `cache-fetch.sh`, under the cache lock. On the first run it also fetches every TemplateFlow template (about 15 GB). Afterwards it doesn't, so refresh it by hand with `cache-fetch.sh templateflow-all`.
+3. Fetches every item into the cache with `cache-fetch.sh`. Images and OpenNeuro file trees are downloaded without the cache lock, so several jobs can fetch at once; the lock is taken to move them into place and for everything written in place (OpenNeuro participants, TemplateFlow). On the first run it also fetches every TemplateFlow template (about 15 GB). Afterwards it doesn't, so refresh it by hand with `cache-fetch.sh templateflow-all`.
 4. Prunes the cache (see Cache).
 
 The job then reads the digests from `inputs.json` (`$PIPELINE_TOOLS_E2E_INPUTS`), so it uses the images that were fetched.

@@ -8,6 +8,10 @@
 # With --lookup-only, it prints the path of an item that is already cached and
 # fails otherwise: it never downloads and takes no lock.
 #
+# Images and OpenNeuro file trees are downloaded into a staging directory
+# without the cache lock, so jobs can fetch at the same time. The lock is taken
+# to move them into place, and for everything written in place.
+#
 # Usage: cache-fetch.sh [--lookup-only] KIND ARGS...
 #   cache-fetch.sh image docker://REGISTRY/REPO@sha256:DIGEST
 #       -> /opt/pipeline-tools/containers/DIGEST.sif
@@ -35,10 +39,17 @@ lookup_only=false
 if [[ ${1:-} == --lookup-only ]]; then
     lookup_only=true
     shift
-else
+fi
+
+# Take the cache lock on fd 8, which keeps prune and other writes out, unless
+# it's already held or this is only a lookup.
+cache_lock_held=false
+take_cache_lock() {
+    if $lookup_only || $cache_lock_held; then return 0; fi
     exec 8<"$CACHE_LOCK_FILE" || die "can't open $CACHE_LOCK_FILE"
     flock -w 3600 8 || die "timed out waiting for the cache lock"
-fi
+    cache_lock_held=true
+}
 
 # Fail if only looking up, since ITEM isn't cached.
 need_download() {
@@ -94,9 +105,12 @@ fetch_image() {
         APPTAINER_CACHEDIR=$tmp/cache APPTAINER_TMPDIR=$tmp/tmp \
             apptainer pull --disable-cache "$tmp/image.sif" "docker://$name@sha256:$digest" >&2
         chmod 0644 "$tmp/image.sif"
-        mv -T "$tmp/image.sif" "$dest"
+        take_cache_lock
+        # Another job may have fetched the same image meanwhile.
+        [[ -f $dest ]] || mv -T "$tmp/image.sif" "$dest"
         rm -rf -- "$tmp"
     fi
+    take_cache_lock
     touch -- "$dest"
     printf '%s\n' "$MOUNT_ROOT/containers/$digest.sif"
 }
@@ -128,9 +142,13 @@ fetch_openneuro() {
             rm -- "$link" && : >"$link"
         done
         chmod -R a+rX "$tmp/data"
-        mv -T "$tmp/data" "$dest"
+        take_cache_lock
+        # Another job may have cloned the same version meanwhile.
+        [[ -d $dest ]] || mv -T "$tmp/data" "$dest"
         rm -rf -- "$tmp"
     fi
+    # The participant's files are written in place.
+    take_cache_lock
     local subject_dir=sub-$participant
     [[ -n $session ]] && subject_dir+=/ses-$session
     local marker=$dest/.pipeline-tools-fetched/${subject_dir//\//_}
@@ -157,6 +175,7 @@ fetch_templateflow() {
     fi
     # TemplateFlow manages its own home (skeleton plus downloaded files), so it
     # writes in place; the cache lock keeps prune and other fetches out.
+    take_cache_lock
     TEMPLATEFLOW_HOME=$CACHE_ROOT/templateflow "$TOOLS_VENV/bin/python" -c \
         'import sys; from templateflow import api; api.get(sys.argv[1])' "$template" >&2
     chmod -R a+rX "$CACHE_ROOT/templateflow"
@@ -168,6 +187,7 @@ fetch_templateflow_all() {
     ! $lookup_only || die "templateflow-all can't be looked up"
     # api.get with no filters downloads every file of a template; files already
     # present are skipped. Check this against the installed templateflow release.
+    take_cache_lock
     TEMPLATEFLOW_HOME=$CACHE_ROOT/templateflow "$TOOLS_VENV/bin/python" -c \
         'from templateflow import api; [api.get(t) for t in api.templates()]' >&2
     chmod -R a+rX "$CACHE_ROOT/templateflow"
