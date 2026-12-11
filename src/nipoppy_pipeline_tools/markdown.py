@@ -14,6 +14,7 @@ from nipoppy_pipeline_tools.findings import (
     TierResult,
     TierStatus,
 )
+from nipoppy_pipeline_tools.registry import parse_image
 
 if TYPE_CHECKING:
     from nipoppy_pipeline_tools.findings import Report
@@ -25,6 +26,10 @@ MAX_MESSAGE_CHARS = 500
 MAX_CELL_CHARS = 120
 # Space kept for truncation notes.
 _RESERVE = 1_000
+# A dataset as the end-to-end tier records it, e.g. openneuro:ds000114@1.0.2.
+_OPENNEURO = re.compile(r"openneuro:(ds\d+)@([A-Za-z0-9.+-]+)")
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 
 _STATUS_LABELS = {
     TierStatus.PASSED: "passed",
@@ -213,7 +218,12 @@ def _steps_part(extras: dict[str, Any]) -> str:
     lines = []
     for key in ("dataset", "participant_id", "session_id", "image_digest"):
         if extras.get(key):
-            lines.append(f"- {key}: `{_cell(str(extras[key]))}`")
+            value = f"`{_cell(str(extras[key]))}`"
+            if key == "dataset":
+                value = _dataset_link(str(extras[key]), value)
+            elif key == "image_digest":
+                value = _image_link(str(extras[key]), extras.get("image"), value)
+            lines.append(f"- {key}: {value}")
     lines += ["", "| Step | Exit code | Runtime (s) | Peak memory (MB) |"]
     lines.append("| --- | --- | --- | --- |")
     for step, run in extras["steps"].items():
@@ -221,6 +231,40 @@ def _steps_part(extras: dict[str, Any]) -> str:
         cells = [_number(run.get(k)) for k in keys]
         lines.append(f"| `{_cell(step)}` | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
+
+
+def _dataset_link(dataset: str, text: str) -> str:
+    """Return ``text`` linked to the dataset's OpenNeuro page, if it has one."""
+    match = _OPENNEURO.fullmatch(dataset)
+    if not match:
+        return text
+    dataset_id, version = match.groups()
+    return f"[{text}](https://openneuro.org/datasets/{dataset_id}/versions/{version})"
+
+
+def _image_link(digest: str, image: str | None, text: str) -> str:
+    """Return ``text`` linked to the Docker Hub page of image ``digest``.
+
+    The page of the digest needs the tag of ``image``; without one, link to the
+    repository. Images from other registries aren't linked.
+    """
+    pinned = parse_image(digest)
+    if pinned is None or pinned.registry != "docker.io":
+        return text
+    if not _DIGEST.fullmatch(pinned.reference):
+        return text
+    tagged = parse_image(image) if image else None
+    if tagged and tagged.name == pinned.name and _TAG.fullmatch(tagged.reference):
+        url = (
+            f"https://hub.docker.com/layers/{pinned.repository}/{tagged.reference}"
+            f"/images/{pinned.reference.replace(':', '-')}"
+        )
+    else:
+        owner, _, name = pinned.repository.partition("/")
+        # Official images are at /_/NAME, not /r/library/NAME.
+        page = f"_/{name}" if owner == "library" else f"r/{pinned.repository}"
+        url = f"https://hub.docker.com/{page}"
+    return f"[{text}]({url})"
 
 
 def _details_block(summary: str, body: str) -> str:

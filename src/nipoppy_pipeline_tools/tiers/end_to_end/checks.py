@@ -26,6 +26,7 @@ from nipoppy_pipeline_tools.tiers.base import (
     SkipTier,
     register_check,
 )
+from nipoppy_pipeline_tools.tiers.common import container_uri
 from nipoppy_pipeline_tools.tiers.end_to_end import inputs, run
 
 # Names between double brackets, e.g. [[NIPOPPY_DPATH_BIDS]].
@@ -260,6 +261,12 @@ def _execute(
     )
     if setup.session_id is not None:
         execution.extras["session_id"] = setup.session_id
+    try:
+        uri = container_uri(bundle, ctx)
+    except SkipCheck:
+        uri = None
+    if uri:
+        execution.extras["image"] = uri
     timeout = _timeout_minutes(bundle, ctx) * 60
     image_args, dataset_args = inputs.fetch_args(setup, digest)
     progress(f"fetching the image and {' '.join(dataset_args)}")

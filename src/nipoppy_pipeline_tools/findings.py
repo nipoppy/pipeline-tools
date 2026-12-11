@@ -115,6 +115,7 @@ class EndToEndExtras(TypedDict, total=False):
     dataset: str  # e.g. openneuro:ds000114@1.0.2
     participant_id: str
     session_id: str
+    image: str  # CONTAINER_INFO.URI, e.g. docker://nipreps/mriqc:24.0.2
     image_digest: str  # digest of the image that actually ran
     steps: dict[str, StepRun]  # step name -> outcome
     untracked_outputs: list[str]
