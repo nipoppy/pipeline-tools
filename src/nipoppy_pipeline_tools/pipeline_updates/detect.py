@@ -8,11 +8,13 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import json5
 from packaging.version import InvalidVersion, Version
 
 from nipoppy_pipeline_tools.bundle import Bundle, relative_path
 from nipoppy_pipeline_tools.config import ChecksConfig, UpdateSettings
 from nipoppy_pipeline_tools.errors import SetupError
+from nipoppy_pipeline_tools.pipeline_updates.curate.context import read_config
 from nipoppy_pipeline_tools.schemas.update_history import UpdateHistory
 
 logger = logging.getLogger(__name__)
@@ -106,6 +108,77 @@ def reference_bundle(
     return found[0]
 
 
+def descriptors(
+    name: str, settings: UpdateSettings, reference: Bundle
+) -> list[dict[str, str]]:
+    """Return the descriptors to generate for a new version of pipeline ``name``.
+
+    There is one per descriptor file of the ``reference`` config's steps, with
+    its file name, program name (the reference descriptor's ``name``) and
+    parser. Raises SetupError if the settings don't give one parser for each.
+    """
+    config = read_config(reference.path)
+    found: dict[str, dict[str, str]] = {}
+    for step in config.STEPS:
+        if step.DESCRIPTOR_FILE is None:
+            continue
+        file_name = str(step.DESCRIPTOR_FILE)
+        parser = settings.parser(step.NAME)
+        if parser is None:
+            raise SetupError(
+                f"{name}: updates.steps has no parser for step {step.NAME}."
+            )
+        descriptor = found.setdefault(
+            file_name,
+            {
+                "descriptor_file": file_name,
+                "prog_name": json5.loads((reference.path / file_name).read_text()).get(
+                    "name", name
+                ),
+                "parser_type": parser.parser_type,
+                "parser_location": parser.parser_location,
+            },
+        )
+        if (descriptor["parser_type"], descriptor["parser_location"]) != (
+            parser.parser_type,
+            parser.parser_location,
+        ):
+            raise SetupError(
+                f"{name}: the steps that use {file_name} must have the same parser."
+            )
+    if settings.steps is not None:
+        unknown = set(settings.steps) - {step.NAME for step in config.STEPS}
+        if unknown:
+            raise SetupError(
+                f"{name}: updates.steps names steps that the reference config "
+                f"doesn't have: {', '.join(sorted(unknown))}."
+            )
+    elif len(found) > 1:
+        raise SetupError(
+            f"{name}: the reference config's steps use {len(found)} descriptors; "
+            "give each step's parser in updates.steps."
+        )
+    if not found:
+        raise SetupError(f"{name}: the reference config has no descriptor.")
+    return list(found.values())
+
+
+def descriptor_matrix(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return one job matrix entry per descriptor of each version in ``entries``."""
+    return [
+        {
+            "name": entry["name"],
+            "tag": entry["tag"],
+            "version": entry["version"],
+            "github_repo": entry["github_repo"],
+            "docker_image": entry["docker_image"],
+            **descriptor,
+        }
+        for entry in entries
+        for descriptor in entry["descriptors"]
+    ]
+
+
 def output_dir(reference: Bundle, version: str) -> Path:
     """Return the directory for ``version``, next to the ``reference`` bundle."""
     return reference.path.parent / f"{reference.pipeline_name}-{version}"
@@ -117,6 +190,7 @@ def _matrix_entry(
     settings: UpdateSettings,
     reference: Bundle,
     repo_root: Path,
+    descriptor_list: list[dict[str, str]],
 ) -> dict[str, Any]:
     version = version_name(tag)
     return {
@@ -129,8 +203,7 @@ def _matrix_entry(
         "output_dir": relative_path(output_dir(reference, version), repo_root),
         "github_repo": settings.github_repo,
         "version_source": settings.version_source,
-        "parser_type": settings.parser_type,
-        "parser_location": settings.parser_location,
+        "descriptors": descriptor_list,
         "docker_image": settings.docker_image,
         "source_code_directory": settings.source_code_directory,
     }
@@ -173,9 +246,12 @@ def detect_new_versions(
         if settings is None:
             continue
         reference = reference_bundle(name, history, bundles)
+        descriptor_list = descriptors(name, settings, reference)
         upstream = fetch_versions(settings.github_repo, settings.version_source)
         for tag in _releases_after(upstream, Version(history.latest(name))):
-            entry = _matrix_entry(name, tag, settings, reference, repo_root)
+            entry = _matrix_entry(
+                name, tag, settings, reference, repo_root, descriptor_list
+            )
             reason = _skip_reason(entry, repo_root, pr_branch_prefix)
             if reason is None:
                 entries.append(entry)

@@ -18,8 +18,20 @@ UPDATES = {
 }
 
 
-def write_bundle(repo: Path, name: str, version: str, kind: str = "processing"):
-    """Write a minimal pipeline directory and return its path."""
+def write_bundle(
+    repo: Path,
+    name: str,
+    version: str,
+    kind: str = "processing",
+    steps: list[dict] | None = None,
+):
+    """Write a minimal pipeline directory and return its path.
+
+    ``steps`` default to one step with ``descriptor.json``. Each descriptor file
+    of the steps is written, with the descriptor's name as its stem.
+    """
+    if steps is None:
+        steps = [{"DESCRIPTOR_FILE": "descriptor.json"}]
     path = repo / "pipelines" / kind / f"{name}-{version}"
     path.mkdir(parents=True)
     config = {
@@ -27,9 +39,14 @@ def write_bundle(repo: Path, name: str, version: str, kind: str = "processing"):
         "VERSION": version,
         "PIPELINE_TYPE": kind,
         "SCHEMA_VERSION": "1",
-        "STEPS": [],
+        "STEPS": [{"INVOCATION_FILE": "invocation.json", **s} for s in steps],
     }
     (path / "config.json").write_text(json.dumps(config))
+    for step in steps:
+        file_name = step["DESCRIPTOR_FILE"]
+        stem = Path(file_name).stem.removeprefix("descriptor-")
+        descriptor_name = name if stem == "descriptor" else stem
+        (path / file_name).write_text(json.dumps({"name": descriptor_name}))
     return path
 
 

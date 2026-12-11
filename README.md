@@ -94,7 +94,7 @@ Otherwise, the summary lists it with the reason, e.g. the concept IDs whose file
 
 ```console
 nipoppy-pipeline-tools detect-versions --pr-branch-prefix bot/draft-
-nipoppy-pipeline-tools draft-config fmriprep 25.2.6 --descriptor descriptor.json --pipeline-repo ../fmriprep
+nipoppy-pipeline-tools draft-config fmriprep 25.2.6 --descriptor descriptor.json=new-descriptor.json --pipeline-repo ../fmriprep
 ```
 
 `detect-versions` lists the new upstream versions of the pipelines that have `updates` settings in `setup.yml`.
@@ -102,8 +102,9 @@ A new version is a GitHub release or tag, not a pre-release, that is newer than 
 It needs the `gh` command, logged in.
 
 `draft-config` writes the config files of one new version next to the latest one, which is its reference.
-Nipoppy generates starting files from the new version's Boutiques descriptor.
+Nipoppy generates starting files from the new version's Boutiques descriptors, arranged in the steps of the reference.
 An LLM then curates them, following the reference files and a summary of the changes to the pipeline's source code.
+Other files of the reference, such as its README, are copied unchanged.
 The curated files are checked with the static and simulation tiers, and the LLM is asked to fix what fails.
 `--pr-description` writes a Markdown summary of the run for a pull request.
 The LLM is any OpenAI-compatible chat completions API, set with the `LLM_API_KEY`, `LLM_MODEL` and `LLM_BASE_URL` environment variables.
@@ -132,7 +133,8 @@ See example files in [`examples/.nipoppy-pipeline-tools/`](examples/.nipoppy-pip
 
 - **`policy.yml`** decides what passes: allowed image registries, severity changes for convention checks, safety exemptions, and the tiers required before publishing.
 - **`setup.yml`** holds what the checks need to run: where the pipelines are, pipeline variable values, the end-to-end test data per pipeline, and `mirror_path`, a checkout of the pipeline store mirror where the simulation tier finds the processing pipelines that extraction pipelines depend on.
-  A pipeline's `updates` entry says where `detect-versions` and `draft-config` find its new versions.
+  A pipeline's `updates` entry says where `detect-versions` and `draft-config` find its new versions, and which command-line parser each descriptor is generated from.
+  If the pipeline's steps use different descriptors, give each step's parser under `steps`.
 
 `update_history.json`, next to them, lists the pipeline versions that `draft-config` has drafted (see above).
 
@@ -192,7 +194,7 @@ Each workflow file starts with a comment that shows how to call it.
 | [`e2e.yml`](.github/workflows/e2e.yml) | Reusable workflow: runs the end-to-end tier on the self-hosted runner and posts the results to the job summary and, optionally, a PR comment |
 | [`publish.yml`](.github/workflows/publish.yml) | Reusable workflow: publishes new versions of the existing records that a push changed |
 | [`pull.yml`](.github/workflows/pull.yml) | Reusable workflow: runs `pull` and opens a pull request that merges itself once the repo's checks pass |
-| [`add_new_versions.yml`](.github/workflows/add_new_versions.yml) | Reusable workflow: runs `detect-versions`, then for each new version installs the pipeline, generates its descriptor, runs `draft-config` and opens a draft pull request |
+| [`add_new_versions.yml`](.github/workflows/add_new_versions.yml) | Reusable workflow: runs `detect-versions`, then generates each descriptor of each new version (installing the pipeline in the newest Python that works), runs `draft-config` per version and opens a draft pull request |
 | [`runner-heartbeat.yml`](.github/workflows/runner-heartbeat.yml) | Weekly check that the self-hosted runner is online |
 
 ## Development

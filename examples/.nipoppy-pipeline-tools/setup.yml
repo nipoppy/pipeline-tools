@@ -47,8 +47,17 @@ pipelines:
     updates:
       github_repo: nipreps/fmriprep
       version_source: releases   # or tags
+      # parser that the descriptor is generated from
       parser_type: argparse
       parser_location: fmriprep.cli.parser:_build_parser
+      # For steps with different descriptors, give each step's parser instead:
+      # steps:
+      #   prepare:
+      #     parser_type: argparse
+      #     parser_location: dcm2bids.cli.dcm2bids_helper:_build_arg_parser
+      #   convert:
+      #     parser_type: argparse
+      #     parser_location: dcm2bids.cli.dcm2bids:_build_arg_parser
       docker_image: nipreps/fmriprep
       source_code_directory: fmriprep
   mriqc:

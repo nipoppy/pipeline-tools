@@ -48,9 +48,11 @@ def test_detect_versions_github_output(update_repo, github, tmp_path):
     )
 
     assert result.exit_code == 0, result.output
-    first, second = output.read_text().splitlines()
+    first, matrix, descriptor_matrix = output.read_text().splitlines()
     assert first == "other=1"
-    assert json.loads(second.removeprefix("matrix="))[0]["version"] == "1.2.0"
+    assert json.loads(matrix.removeprefix("matrix="))[0]["version"] == "1.2.0"
+    (descriptor,) = json.loads(descriptor_matrix.removeprefix("descriptor-matrix="))
+    assert descriptor["descriptor_file"] == "descriptor.json"
 
 
 def test_detect_versions_gh_error(update_repo, monkeypatch):
@@ -156,3 +158,100 @@ def test_update_settings_invalid(field, value):
 
     with pytest.raises(ValidationError, match=field):
         UpdateSettings.model_validate({**settings, field: value})
+
+
+def test_draft_config_several_descriptors(draft_args, monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(
+        draft, "draft_config", lambda *args, **kwargs: calls.append(args)
+    )
+    other = tmp_path / "other.json"
+    other.write_text("{}")
+    descriptor = draft_args[draft_args.index("--descriptor") + 1]
+    args = [a for a in draft_args if a not in ("--descriptor", descriptor)]
+
+    result = CliRunner().invoke(
+        main,
+        [
+            *args,
+            "--descriptor",
+            f"descriptor-a.json={descriptor}",
+            "--descriptor",
+            f"descriptor-b.json={other}",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    ((_, _, _, descriptors, _),) = calls
+    assert descriptors == {
+        "descriptor-a.json": tmp_path / "descriptor.json",
+        "descriptor-b.json": other,
+    }
+
+
+@pytest.mark.parametrize(
+    "values,match",
+    [
+        (["a.json=DESC", "a.json=DESC"], "different file names"),
+        (["DESC", "b.json=DESC"], "needs FILE=PATH with several"),
+        (["a.json=missing.json"], "is not a file"),
+    ],
+)
+def test_draft_config_invalid_descriptors(draft_args, tmp_path, values, match):
+    descriptor = draft_args[draft_args.index("--descriptor") + 1]
+    args = [a for a in draft_args if a not in ("--descriptor", descriptor)]
+    for value in values:
+        args += ["--descriptor", value.replace("DESC", descriptor)]
+
+    result = CliRunner().invoke(main, args)
+
+    assert result.exit_code == EXIT_USAGE
+    assert match in result.output
+
+
+STEPS = {"prepare": {"parser_type": "argparse", "parser_location": "a.b:parser"}}
+
+
+@pytest.mark.parametrize(
+    "changes,match",
+    [
+        ({"steps": STEPS}, "not both"),
+        ({"parser_location": None}, "or steps"),
+        ({"parser_type": None, "parser_location": None, "steps": {}}, "at least one"),
+        (
+            {
+                "parser_type": None,
+                "parser_location": None,
+                "steps": {"x": {"parser_type": "argparse", "parser_location": "a"}},
+            },
+            "MODULE:ATTRIBUTE",
+        ),
+    ],
+)
+def test_update_settings_parsers_invalid(changes, match):
+    settings = {
+        "github_repo": "nipreps/fmriprep",
+        "version_source": "releases",
+        "parser_type": "argparse",
+        "parser_location": "fmriprep.cli.parser:_build_parser",
+        "docker_image": "nipreps/fmriprep",
+        "source_code_directory": "fmriprep",
+    }
+
+    with pytest.raises(ValidationError, match=match):
+        UpdateSettings.model_validate({**settings, **changes})
+
+
+def test_update_settings_steps():
+    settings = UpdateSettings.model_validate(
+        {
+            "github_repo": "UNFmontreal/Dcm2Bids",
+            "version_source": "releases",
+            "steps": STEPS,
+            "docker_image": "unfmontreal/dcm2bids",
+            "source_code_directory": "dcm2bids",
+        }
+    )
+
+    assert settings.parser("prepare").parser_location == "a.b:parser"
+    assert settings.parser("convert") is None

@@ -775,8 +775,9 @@ def detect_versions_command(
 
     A new version is a GitHub release or tag (no pre-releases) newer than the
     pipeline's latest version in update_history.json. Prints a JSON list with
-    one entry per new version, for a GitHub Actions job matrix. Needs the gh
-    command, logged in.
+    one entry per new version, for a GitHub Actions job matrix. With
+    --github-output, also writes descriptor-matrix, with one entry per
+    descriptor to generate for each version. Needs the gh command, logged in.
 
     \b
     Exit codes:
@@ -785,6 +786,7 @@ def detect_versions_command(
     """
     from nipoppy_pipeline_tools.pipeline_updates.detect import (
         GitHubError,
+        descriptor_matrix,
         detect_new_versions,
     )
     from nipoppy_pipeline_tools.schemas.update_history import (
@@ -805,8 +807,32 @@ def detect_versions_command(
     if github_output:
         with github_output.open("a") as file:
             file.write(f"matrix={matrix}\n")
+            file.write(f"descriptor-matrix={json.dumps(descriptor_matrix(entries))}\n")
     else:
         click.echo(matrix)
+
+
+def _parse_descriptors(values: tuple[str, ...]) -> dict[str | None, Path]:
+    """Map the file names given in ``--descriptor`` values to their paths.
+
+    A value without a file name maps from None. Raises UsageError for a missing
+    file, a file name given twice, or several values without a file name.
+    """
+    paths: dict[str | None, Path] = {}
+    for value in values:
+        file_name, _, path = value.rpartition("=")
+        key = file_name or None
+        if key in paths:
+            raise click.UsageError(
+                "--descriptor needs FILE=PATH for each of several descriptors, "
+                "with different file names."
+            )
+        if not Path(path).is_file():
+            raise click.UsageError(f"--descriptor: {path} is not a file.")
+        paths[key] = Path(path)
+    if None in paths and len(paths) > 1:
+        raise click.UsageError("--descriptor needs FILE=PATH with several descriptors.")
+    return paths
 
 
 @main.command("draft-config")
@@ -814,9 +840,14 @@ def detect_versions_command(
 @click.argument("version")
 @click.option(
     "--descriptor",
-    type=click.Path(dir_okay=False, exists=True, path_type=Path),
+    "descriptors",
+    multiple=True,
     required=True,
-    help="Boutiques descriptor of VERSION, in schema 0.5 or 0.5+styx.",
+    metavar="[FILE=]PATH",
+    help="Boutiques descriptor of VERSION, in schema 0.5 or 0.5+styx. FILE is "
+    "its file name in the pipeline directory, as in the reference config; it "
+    "can be left out if the reference has one descriptor. Repeat for each "
+    "descriptor.",
 )
 @click.option(
     "--pipeline-repo",
@@ -851,7 +882,7 @@ def detect_versions_command(
 def draft_config_command(
     name: str,
     version: str,
-    descriptor: Path,
+    descriptors: tuple[str, ...],
     pipeline_repo: Path,
     repo_root: Path,
     config_dir: Path | None,
@@ -862,9 +893,10 @@ def draft_config_command(
 ) -> None:
     """Draft the config files of pipeline NAME at VERSION with an LLM.
 
-    Starts from config files that Nipoppy generates from the descriptor. The LLM
-    then curates them, following the files of the reference version (the latest
-    one in update_history.json) and the changes to the pipeline's source code.
+    Starts from config files that Nipoppy generates from each descriptor, with
+    the steps of the reference version (the latest one in update_history.json).
+    The LLM then curates them, following the files of the reference version and
+    the changes to the pipeline's source code.
     The files are written next to the reference version, and VERSION is added
     to update_history.json once curation has started.
 
@@ -882,12 +914,13 @@ def draft_config_command(
 
     _setup_logging(log_level)
     _require_parent(pr_description_path, "--pr-description")
+    descriptor_paths = _parse_descriptors(descriptors)
     try:
         draft_config(
             repo_root,
             name,
             version,
-            descriptor,
+            descriptor_paths,
             pipeline_repo,
             config_dir=config_dir,
             pr_description_path=pr_description_path,

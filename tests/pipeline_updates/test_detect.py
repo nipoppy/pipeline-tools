@@ -3,10 +3,10 @@
 import json
 
 import pytest
-from conftest import write_bundle
+from conftest import UPDATES, write_bundle
 
-from nipoppy_pipeline_tools.bundle import discover_bundles
-from nipoppy_pipeline_tools.config import load_config
+from nipoppy_pipeline_tools.bundle import Bundle, discover_bundles
+from nipoppy_pipeline_tools.config import UpdateSettings, load_config
 from nipoppy_pipeline_tools.errors import SetupError
 from nipoppy_pipeline_tools.pipeline_updates import detect
 from nipoppy_pipeline_tools.schemas.update_history import UpdateHistory
@@ -64,8 +64,14 @@ def test_detect_new_versions(update_repo, github):
         "output_dir": "pipelines/processing/tool-1.2.0",
         "github_repo": "example/tool",
         "version_source": "releases",
-        "parser_type": "argparse",
-        "parser_location": "tool.cli:build_parser",
+        "descriptors": [
+            {
+                "descriptor_file": "descriptor.json",
+                "prog_name": "tool",
+                "parser_type": "argparse",
+                "parser_location": "tool.cli:build_parser",
+            }
+        ],
         "docker_image": "example/tool",
         "source_code_directory": "tool",
     }
@@ -149,3 +155,114 @@ def test_gh_error(monkeypatch):
 )
 def test_version_name(tag, version):
     assert detect.version_name(tag) == version
+
+
+TWO_DESCRIPTORS = [
+    {"NAME": "prepare", "DESCRIPTOR_FILE": "descriptor-helper.json"},
+    {"NAME": "convert", "DESCRIPTOR_FILE": "descriptor-tool.json"},
+]
+STEP_PARSERS = {
+    "prepare": {"parser_type": "argparse", "parser_location": "tool.helper:parser"},
+    "convert": {"parser_type": "argparse", "parser_location": "tool.cli:parser"},
+}
+
+
+def _settings(**changes):
+    return UpdateSettings.model_validate({**UPDATES, **changes})
+
+
+def _reference(tmp_path, steps):
+    return Bundle.from_dir(write_bundle(tmp_path, "tool", "1.0", steps=steps))
+
+
+def test_descriptors_one_per_step_parser(tmp_path):
+    settings = _settings(parser_type=None, parser_location=None, steps=STEP_PARSERS)
+
+    found = detect.descriptors("tool", settings, _reference(tmp_path, TWO_DESCRIPTORS))
+
+    assert found == [
+        {
+            "descriptor_file": "descriptor-helper.json",
+            "prog_name": "helper",
+            "parser_type": "argparse",
+            "parser_location": "tool.helper:parser",
+        },
+        {
+            "descriptor_file": "descriptor-tool.json",
+            "prog_name": "tool",
+            "parser_type": "argparse",
+            "parser_location": "tool.cli:parser",
+        },
+    ]
+
+
+def test_descriptors_steps_sharing_a_descriptor(tmp_path):
+    steps = [
+        {"NAME": "prepare", "DESCRIPTOR_FILE": "descriptor.json"},
+        {"NAME": "convert", "DESCRIPTOR_FILE": "descriptor.json"},
+    ]
+
+    (found,) = detect.descriptors("tool", _settings(), _reference(tmp_path, steps))
+
+    assert found["descriptor_file"] == "descriptor.json"
+
+
+@pytest.mark.parametrize(
+    "changes,steps,match",
+    [
+        ({}, TWO_DESCRIPTORS, "use 2 descriptors; give each step's parser"),
+        (
+            {
+                "parser_type": None,
+                "parser_location": None,
+                "steps": {"prepare": STEP_PARSERS["prepare"]},
+            },
+            TWO_DESCRIPTORS,
+            "no parser for step convert",
+        ),
+        (
+            {
+                "parser_type": None,
+                "parser_location": None,
+                "steps": {**STEP_PARSERS, "extra": STEP_PARSERS["prepare"]},
+            },
+            TWO_DESCRIPTORS,
+            "doesn't have: extra",
+        ),
+        (
+            {"parser_type": None, "parser_location": None, "steps": STEP_PARSERS},
+            [
+                {"NAME": "prepare", "DESCRIPTOR_FILE": "descriptor.json"},
+                {"NAME": "convert", "DESCRIPTOR_FILE": "descriptor.json"},
+            ],
+            "must have the same parser",
+        ),
+    ],
+)
+def test_descriptors_invalid_settings(tmp_path, changes, steps, match):
+    with pytest.raises(SetupError, match=match):
+        detect.descriptors("tool", _settings(**changes), _reference(tmp_path, steps))
+
+
+def test_descriptor_matrix():
+    entry = {
+        "name": "tool",
+        "tag": "v1.0",
+        "version": "1.0",
+        "github_repo": "example/tool",
+        "docker_image": "example/tool",
+        "descriptors": [{"descriptor_file": "a.json"}, {"descriptor_file": "b.json"}],
+        "reference_dir": "pipelines/processing/tool-0.9",
+    }
+
+    assert detect.descriptor_matrix([entry]) == [
+        {
+            "name": "tool",
+            "tag": "v1.0",
+            "version": "1.0",
+            "github_repo": "example/tool",
+            "docker_image": "example/tool",
+            "descriptor_file": file_name,
+        }
+        for file_name in ("a.json", "b.json")
+    ]
