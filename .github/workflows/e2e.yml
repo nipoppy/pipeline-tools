@@ -205,6 +205,14 @@ jobs:
           set -euo pipefail
           args=(--title End-to-end --hide-tiers --link "$RUN_URL" --output e2e-summary.md)
           mapfile -t pipelines < <(jq -r '.[]' <<<"$PIPELINES")
+          # download-artifact unpacks a lone artifact into artifacts/ itself:
+          # move it into its own directory, named from its report.
+          if [[ -f artifacts/report.json ]]; then
+            pipeline=$(jq -r '.pipelines[0].path' artifacts/report.json)
+            dir="artifacts/$PREFIX${pipeline//[\/:]/_}"
+            mkdir "$dir"
+            find artifacts -mindepth 1 -maxdepth 1 ! -path "$dir" -exec mv -t "$dir" {} +
+          fi
           for pipeline in "${pipelines[@]}"; do
             # Same artifact name as in the end-to-end job.
             report="artifacts/$PREFIX${pipeline//[\/:]/_}/report.json"
