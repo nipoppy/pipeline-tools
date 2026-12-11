@@ -1,0 +1,305 @@
+# Reusable workflow: open a draft pull request for each new version of the
+# pipelines that have updates settings in setup.yml. An LLM drafts the config
+# files from those of the latest version in update_history.json.
+#
+#   on:
+#     schedule:
+#       - cron: "0 4 * * *"
+#     workflow_dispatch:
+#   concurrency:
+#     group: add-new-versions
+#     cancel-in-progress: false
+#   permissions: {}
+#   jobs:
+#     add-new-versions:
+#       uses: nipoppy/pipeline-tools/.github/workflows/add_new_versions.yml@vX.Y.Z
+#       permissions: {contents: read, pull-requests: read}
+#       with:
+#         llm-model: ${{ vars.LLM_MODEL }}
+#         llm-base-url: ${{ vars.LLM_BASE_URL }}
+#         app-client-id: ${{ vars.BOT_CLIENT_ID }}
+#       secrets:
+#         llm-api-key: ${{ secrets.LLM_API_KEY }}
+#         app-private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+#
+# The pull requests are opened with the token secret, or with a GitHub App's
+# token, so that the repo's own pull request checks run on them.
+name: add new versions
+
+on:
+  workflow_call:
+    inputs:
+      pipeline-tools-version:
+        description: "nipoppy-pipeline-tools release on PyPI, or a full commit SHA of nipoppy/pipeline-tools. Default: the commit this workflow was called at."
+        type: string
+        default: ""
+      nipoppy-version:
+        description: "Nipoppy to install: a release, \"main\", or a full commit SHA of nipoppy/nipoppy. Default: the version that comes with nipoppy-pipeline-tools."
+        type: string
+        default: ""
+      config-dir:
+        description: "Directory with policy.yml, setup.yml and update_history.json, relative to the repo root. Default: .nipoppy-pipeline-tools."
+        type: string
+        default: .nipoppy-pipeline-tools
+      pr-branch-prefix:
+        description: "Prefix of the branches the pull requests are opened from. Versions with an open pull request are skipped. Default: bot/draft-."
+        type: string
+        default: bot/draft-
+      min-python-version:
+        description: "Oldest Python to install a pipeline with. Default: 3.11."
+        type: string
+        default: "3.11"
+      max-python-version:
+        description: "Newest Python to install a pipeline with. Older versions are tried, down to min-python-version, until the install works. Default: 3.15."
+        type: string
+        default: "3.15"
+      llm-model:
+        description: Model name to ask, as the LLM API expects it.
+        type: string
+        required: true
+      llm-base-url:
+        description: Base URL of an OpenAI-compatible chat completions API, without /chat/completions.
+        type: string
+        required: true
+      app-client-id:
+        description: "Client ID of a GitHub App to open the pull requests with, instead of token. Default: none."
+        type: string
+        default: ""
+    secrets:
+      llm-api-key:
+        description: API key of the LLM API.
+        required: true
+      token:
+        description: Personal access token with contents and pull requests write access. Needed unless app-client-id is set.
+        required: false
+      app-private-key:
+        description: Private key of the GitHub App. Needed with app-client-id.
+        required: false
+
+permissions: {}
+
+jobs:
+  detect-versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # to skip versions that already have an open pull request
+      pull-requests: read
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+    steps:
+      - name: Check inputs
+        env:
+          VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+          NIPOPPY_VERSION: ${{ inputs.nipoppy-version }}
+          REPO: ${{ job.workflow_repository }}
+          PREFIX: ${{ inputs.pr-branch-prefix }}
+          MIN_PYTHON: ${{ inputs.min-python-version }}
+          MAX_PYTHON: ${{ inputs.max-python-version }}
+          APP_CLIENT_ID: ${{ inputs.app-client-id }}
+          HAS_TOKEN: ${{ secrets.token != '' }}
+          HAS_APP_KEY: ${{ secrets.app-private-key != '' }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          if [[ -n $APP_CLIENT_ID ]]; then
+            [[ $HAS_APP_KEY == true ]] || fail "app-client-id is set but the app-private-key secret isn't"
+          else
+            [[ $HAS_TOKEN == true ]] || fail "give the token secret, or app-client-id and app-private-key"
+          fi
+          version_re='^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$'
+          [[ $VERSION =~ $version_re || $VERSION =~ ^[0-9a-f]{40}$ ]] ||
+            fail "invalid pipeline-tools-version: $VERSION"
+          [[ -z $NIPOPPY_VERSION || $NIPOPPY_VERSION =~ $version_re || $NIPOPPY_VERSION == main ||
+             $NIPOPPY_VERSION =~ ^[0-9a-f]{40}$ ]] || fail "invalid nipoppy-version: $NIPOPPY_VERSION"
+          [[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "invalid workflow repository: $REPO"
+          [[ $PREFIX =~ ^[A-Za-z0-9._/-]*$ ]] || fail "invalid pr-branch-prefix: $PREFIX"
+          for python in "$MIN_PYTHON" "$MAX_PYTHON"; do
+            [[ $python =~ ^3\.[0-9]+$ ]] || fail "invalid Python version: $python"
+          done
+          (( ${MIN_PYTHON#3.} <= ${MAX_PYTHON#3.} )) ||
+            fail "min-python-version $MIN_PYTHON is newer than max-python-version $MAX_PYTHON"
+
+      - name: Check out the repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Install pipeline-tools
+        env:
+          VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+          NIPOPPY_VERSION: ${{ inputs.nipoppy-version }}
+          REPO: ${{ job.workflow_repository }}
+          TOOLS_VENV: ${{ runner.temp }}/pipeline-tools-venv
+        run: &install-tools |
+          set -euo pipefail
+          if [[ $VERSION =~ ^[0-9a-f]{40}$ ]]; then
+            packages=("nipoppy-pipeline-tools @ git+https://github.com/$REPO@$VERSION")
+          else
+            packages=("nipoppy-pipeline-tools==$VERSION")
+          fi
+          if [[ $NIPOPPY_VERSION == main || $NIPOPPY_VERSION =~ ^[0-9a-f]{40}$ ]]; then
+            packages+=("nipoppy @ git+https://github.com/nipoppy/nipoppy@$NIPOPPY_VERSION")
+          elif [[ -n $NIPOPPY_VERSION ]]; then
+            packages+=("nipoppy==$NIPOPPY_VERSION")
+          fi
+          uv venv --python 3.12 "$TOOLS_VENV"
+          uv pip install --python "$TOOLS_VENV" "${packages[@]}"
+
+      - name: Detect new versions
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLS_VENV: ${{ runner.temp }}/pipeline-tools-venv
+          CONFIG_DIR: ${{ inputs.config-dir }}
+          PREFIX: ${{ inputs.pr-branch-prefix }}
+        run: |
+          "$TOOLS_VENV/bin/nipoppy-pipeline-tools" detect-versions \
+            --config-dir "$CONFIG_DIR" \
+            --pr-branch-prefix "$PREFIX" \
+            --github-output "$GITHUB_OUTPUT"
+
+  draft-config:
+    needs: detect-versions
+    if: needs.detect-versions.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # The pull request is opened with the token secret or the app's token.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.detect-versions.outputs.matrix) }}
+    env:
+      REPO_DIR: repo
+      PIPELINE_REPO_DIR: pipeline-repo
+      # in the workspace, for hashFiles
+      DESCRIPTOR: descriptor.json
+      PR_DESCRIPTION: pr-description.md
+      NAME: ${{ matrix.name }}
+      VERSION: ${{ matrix.version }}
+    steps:
+      - name: Set the environment paths
+        run: |
+          echo "TOOLS_VENV=$RUNNER_TEMP/pipeline-tools-venv" >> "$GITHUB_ENV"
+          echo "PIPELINE_VENV=$RUNNER_TEMP/pipeline-venv" >> "$GITHUB_ENV"
+
+      - name: Check out the pipeline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          repository: ${{ matrix.github_repo }}
+          ref: ${{ matrix.version }}
+          path: ${{ env.PIPELINE_REPO_DIR }}
+          # the source code diff needs the tags of both versions
+          fetch-depth: 0
+
+      - name: Check out the repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: ${{ env.REPO_DIR }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Install pipeline-tools
+        env:
+          VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+          NIPOPPY_VERSION: ${{ inputs.nipoppy-version }}
+          REPO: ${{ job.workflow_repository }}
+        run: *install-tools
+
+      - name: Install the pipeline
+        env:
+          MIN_PYTHON: ${{ inputs.min-python-version }}
+          MAX_PYTHON: ${{ inputs.max-python-version }}
+          PARSER_LOCATION: ${{ matrix.parser_location }}
+        run: |
+          set -uo pipefail
+          probe=$("$TOOLS_VENV/bin/python" -c \
+            'import nipoppy_pipeline_tools.pipeline_updates.probe_parser as m; print(m.__file__)')
+          for (( minor = ${MAX_PYTHON#3.}; minor >= ${MIN_PYTHON#3.}; minor-- )); do
+            python="3.$minor"
+            rm -rf "$PIPELINE_VENV"
+            # --seed adds pip, which python-cli-to-boutiques needs
+            if ! { uv venv --seed --python "$python" "$PIPELINE_VENV" &&
+                   uv pip install --python "$PIPELINE_VENV" "$PIPELINE_REPO_DIR"; }; then
+              echo "::warning::Installing $NAME $VERSION failed with Python $python; trying an older Python."
+              continue
+            fi
+            rc=0
+            "$PIPELINE_VENV/bin/python" "$probe" "$PARSER_LOCATION" || rc=$?
+            case $rc in
+              0)
+                echo "Installed $NAME $VERSION with Python $python."
+                echo "$PIPELINE_VENV/bin" >> "$GITHUB_PATH"
+                exit 0
+                ;;
+              3)
+                echo "::error::The parser $PARSER_LOCATION doesn't exist in $NAME $VERSION; check parser_location in setup.yml."
+                exit 1
+                ;;
+              *)
+                echo "::warning::Importing $PARSER_LOCATION failed with Python $python; trying an older Python."
+                ;;
+            esac
+          done
+          echo "::error::No Python from $MAX_PYTHON down to $MIN_PYTHON can install and import $NAME $VERSION."
+          exit 1
+
+      - name: Create a Boutiques descriptor
+        uses: styx-api/python-cli-to-boutiques@0ca72a3d12285028ce706b90f84e5c1927e518c7  # v1.2.0
+        with:
+          parser-type: ${{ matrix.parser_type }}
+          parser-location: ${{ matrix.parser_location }}
+          prog-name: ${{ matrix.name }}
+          output-path: ${{ env.DESCRIPTOR }}
+          open-pr: false
+          exclude-version: false
+          updates-str: '{"tool-version": "${{ matrix.version }}", "container-image.image": "${{ matrix.docker_image }}:${{ matrix.version }}", "container-image.type": "docker"}'
+
+      - name: Draft the config files
+        env:
+          LLM_API_KEY: ${{ secrets.llm-api-key }}
+          LLM_MODEL: ${{ inputs.llm-model }}
+          LLM_BASE_URL: ${{ inputs.llm-base-url }}
+          CONFIG_DIR: ${{ inputs.config-dir }}
+        run: |
+          "$TOOLS_VENV/bin/nipoppy-pipeline-tools" draft-config "$NAME" "$VERSION" \
+            --descriptor "$DESCRIPTOR" \
+            --pipeline-repo "$PIPELINE_REPO_DIR" \
+            --repo-root "$REPO_DIR" \
+            --config-dir "$REPO_DIR/$CONFIG_DIR" \
+            --pr-description "$PR_DESCRIPTION"
+
+      # The next steps also run if drafting failed, so that the files can be
+      # fixed by hand. The PR description only exists if curation started.
+      - name: Add the PR description to the job summary
+        if: ${{ !cancelled() && hashFiles(env.PR_DESCRIPTION) != '' }}
+        run: cat "$PR_DESCRIPTION" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate an app token
+        id: app-token
+        if: ${{ !cancelled() && hashFiles(env.PR_DESCRIPTION) != '' && inputs.app-client-id != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open a draft pull request
+        if: ${{ !cancelled() && hashFiles(env.PR_DESCRIPTION) != '' }}
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1  # v8.1.3
+        with:
+          path: ${{ env.REPO_DIR }}
+          token: ${{ steps.app-token.outputs.token || secrets.token }}
+          branch: ${{ inputs.pr-branch-prefix }}${{ matrix.name }}-${{ matrix.version }}
+          title: Add ${{ matrix.name }} ${{ matrix.version }}
+          commit-message: Add ${{ matrix.name }} ${{ matrix.version }} config files
+          body-path: ${{ env.PR_DESCRIPTION }}
+          draft: true
