@@ -42,6 +42,15 @@ pipelines:
       "20.2.7":              # ...except this one, which replaces the block above
         variables:
           FREESURFER_LICENSE_FILE: /opt/pipeline-tools/licenses/freesurfer.txt
+    # Where detect-versions and draft-config find new versions. The latest one
+    # in update_history.json is the reference for the next.
+    updates:
+      github_repo: nipreps/fmriprep
+      version_source: releases   # or tags
+      parser_type: argparse
+      parser_location: fmriprep.cli.parser:_build_parser
+      docker_image: nipreps/fmriprep
+      source_code_directory: fmriprep
   mriqc:
     # New records of MRIQC are also offered to the Nipoppy community.
     communities:

@@ -114,6 +114,11 @@ nipoppy-pipeline-tools e2e-inputs PIPELINE [--repo-root .] \
   [--config-dir .nipoppy-pipeline-tools] [--output inputs.json]
 nipoppy-pipeline-tools render-report [REPORT ...] [--title TEXT] \
   [--missing PIPELINE ...] [--link URL] [--hide-tiers] [--output summary.md]
+nipoppy-pipeline-tools detect-versions [--repo-root .] [--config-dir <dir>] \
+  [--pr-branch-prefix <prefix>] [--github-output <path>]
+nipoppy-pipeline-tools draft-config NAME VERSION --descriptor <descriptor.json> \
+  --pipeline-repo <dir> [--repo-root .] [--config-dir <dir>] \
+  [--pr-description <path>] [--max-retries 3] [--substitutions-reference <path>]
 ```
 
 `e2e-inputs` writes, as JSON, what the end-to-end tier needs for one pipeline, so that a Slurm cluster can fetch it before the offline job runs. It resolves image tags to digests, so it needs network access. The file has `schema_version` (1), `pipelines` (keyed by pipeline path relative to the repo root: `image_digest`, `image` and `dataset` as cache-fetch arguments, `slurm` with `mem_mb`, `cpus` and `time_minutes`, and `slurm_source` with, for `mem`, `cpus` and `time`, where the value came from: `hpc.json`, `setup.yml` or both)) and `skipped` (pipeline path to the reason the tier would skip it). The pipeline is in one of the two. It exits 0, or 2 on invalid input. The tier and this command share one function, so the two give the same items.
@@ -224,6 +229,16 @@ The tier fetches the image (`image docker://<repo>@sha256:<digest>`) and the dat
 - Pipelines are read with Nipoppy's `load_json`, `DatasetLayout.fname_pipeline_config` and `PipelineTypeEnum`.
 - The `static/nipoppy/*` checks wrap Nipoppy's own validation (`nipoppy.pipeline_validation.check_pipeline_bundle` and the functions it calls). They must not reimplement it. If reporting the five checks separately needs Nipoppy's validation split into public functions, that change is made in Nipoppy.
 - All Zenodo access goes through `ZenodoAPI` (see above).
+
+## New pipeline versions
+
+`update_history.json` in the config directory lists, per pipeline name, the versions that `draft-config` has drafted, as written (a tag may keep its `v` prefix). It has a `schema_version` (1.0), is written with sorted pipelines and versions, and reading refuses another major version or a string that isn't a version. Its newest version of a pipeline is the reference: the one pipeline directory of that name whose `VERSION` equals it (compared as versions, so `v1.0` matches `1.0`). The new version's directory is a sibling of the reference's, named `<name>-<version>`.
+
+`detect-versions` reads the `updates` entry of each pipeline in `setup.yml` (`github_repo`, `version_source` of `releases` or `tags`, `parser_type`, `parser_location` as `MODULE:ATTRIBUTE`, `docker_image` without a tag, `source_code_directory`) and lists the repo's releases or tags with `gh api`. Names that aren't versions and pre-releases are ignored. It prints, or appends to `--github-output` as `matrix=<JSON>`, one entry per new version with `name`, `version`, `reference_version`, `pipeline_type`, `reference_dir` and `output_dir` (relative to the repo root) and the `updates` fields. A version whose output directory exists, or with an open pull request from `<--pr-branch-prefix><name>-<version>`, is left out with a warning. A pipeline with `updates` but no usable history, and a failing `gh`, exit 2.
+
+`draft-config NAME VERSION` converts `--descriptor` from schema `0.5+styx` to 0.5 if needed and validates it with `bosh`, runs `nipoppy pipeline create` with it, and diffs `source_code_directory` of `--pipeline-repo` from the reference's tag to VERSION, leaving out test files. It copies the starting files to the output directory and curates them there with the LLM, then runs the static and simulation tiers on them in process, against the reference, with the repo's settings; the LLM gets up to `--max-retries` rounds to fix the files those tiers report. VERSION is added to `update_history.json` if the output directory exists when it stops, whatever the outcome. It exits 0 if the curated files pass, 1 if curation failed or the files still have issues (the files and the PR description are kept), and 2 on invalid input.
+
+`pipeline_updates/probe_parser.py` is run by the workflow with the pipeline's own Python, so it only uses the standard library. It exits 0 if `MODULE:ATTRIBUTE` imports, 1 if the import fails in a dependency, 2 on usage errors and 3 if the module (or a parent package) or the attribute doesn't exist.
 
 ## Package layout
 
