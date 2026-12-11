@@ -111,6 +111,11 @@ set_run_env() {
         "APPTAINERENV_TEMPLATEFLOW_AUTOUPDATE=0"
         "$@"
     )
+    # Keep the host's time zone, so the report's times match the scripts'.
+    # Only if set: an empty TZ means UTC.
+    if [[ -n ${TZ:-} ]]; then
+        run_env+=("TZ=$TZ")
+    fi
 }
 
 # prune_entries MAX_GB ENTRY...: delete the least recently used entries (by
