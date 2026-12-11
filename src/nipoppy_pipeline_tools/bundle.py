@@ -67,7 +67,11 @@ def relative_path(path: str | Path, repo_root: str | Path) -> str:
     """
     relative = path_in_repo(path, repo_root)
     if relative is None:
-        raise ValueError(f"{path} is outside the repo root {repo_root}")
+        raise ValueError(
+            f"{path} is outside the repo root {repo_root}. Pipelines must be in "
+            "the repo, since reports and policy exemptions use paths relative to "
+            "it; set --repo-root to the repo that contains them."
+        )
     return relative
 
 
