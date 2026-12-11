@@ -61,12 +61,19 @@ seconds_left() { echo $((deadline - $(date +%s))); }
 timed_out() { log "$phase timed out after $budget minutes${1:+ ($1)}"; }
 start_deadline "$prefetch_minutes" "staging and prefetch"
 
-job="" finished=false
+job="" finished=false waited_pid=""
 chunk=$(mktemp)
 answer=$(mktemp)
 # shellcheck disable=SC2329  # called by the traps
 cleanup() {
+    # The runner sends TERM a few seconds after INT: finish cancelling first.
+    trap '' TERM INT HUP
     rm -f -- "$chunk" "$answer"
+    # Stop the cluster call in progress, e.g. a long prefetch. It holds the
+    # end-to-end lock, which the job-completed hook waits for.
+    if [[ -n $waited_pid ]]; then
+        kill -- "$waited_pid" 2>/dev/null || true
+    fi
     if [[ -n $job ]] && ! $finished; then
         log "cancelling $job"
         timeout 300 "${cluster[@]}" cancel "$job" </dev/null || true
@@ -81,7 +88,11 @@ trap 'exit 143' TERM INT HUP
 # the Slurm job straight away instead of after a long prefetch or sleep.
 waited() {
     "$@" <&0 &
-    wait "$!"
+    waited_pid=$!
+    local rc=0
+    wait "$waited_pid" || rc=$?
+    waited_pid=""
+    return "$rc"
 }
 
 # Print the Slurm job's output that is new since the last call. Stops after

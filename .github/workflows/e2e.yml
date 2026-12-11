@@ -149,7 +149,9 @@ jobs:
           name=${PIPELINE//[\/:]/_}
           echo "artifact=end-to-end-${{ github.run_id }}-${{ github.run_attempt }}-$name" >>"$GITHUB_OUTPUT"
           # Takes the host-wide lock, so only one end-to-end job runs at a time.
-          /usr/local/lib/pipeline-tools/submit.sh \
+          # exec: a cancelled job signals only this shell, and slurm-submit.sh
+          # (which submit.sh execs) must get the signal to cancel on the cluster.
+          exec /usr/local/lib/pipeline-tools/submit.sh \
             --input input --output output \
             --pipeline-tools "$VERSION" --timeout-minutes "$((TIMEOUT - 30))" \
             --prefetch-timeout-minutes "$PREFETCH_TIMEOUT" -- "$PIPELINE"
