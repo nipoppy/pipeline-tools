@@ -10,8 +10,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nipoppy_pipeline_tools.pipeline_updates.curate import llm
-from nipoppy_pipeline_tools.pipeline_updates.curate.context import ROLE_LABELS, Context
+from nipoppy_pipeline_tools.pipeline_updates.curate.context import (
+    CURATED_STEP_FILE_KEYS,
+    ROLE_LABELS,
+    Context,
+)
 from nipoppy_pipeline_tools.pipeline_updates.curate.logs import count
+from nipoppy_pipeline_tools.pipeline_updates.curate.review import review_notes
 from nipoppy_pipeline_tools.pipeline_updates.curate.validate import (
     PIPELINE_TOOLS_COMMAND,
     format_finding,
@@ -50,14 +55,15 @@ def _file_diff(path: Path, reference_path: Path, context: Context) -> str:
     )
 
 
-def _format_diff_block(name: str, diff: str, max_chars: int) -> str:
-    """Format ``diff`` as a collapsible Markdown block.
+def _format_diff_block(name: str, diff: str, max_chars: int, is_open: bool) -> str:
+    """Format ``diff`` as a collapsible Markdown block, expanded if ``is_open``.
 
     Diffs longer than ``max_chars`` characters are cut off.
     """
     if len(diff) > max_chars:
         diff = diff[:max_chars] + "\n... (diff cut off, too long)"
-    return f"<details><summary>{name}</summary>\n\n```diff\n{diff}\n```\n</details>"
+    details = "<details open>" if is_open else "<details>"
+    return f"{details}<summary>{name}</summary>\n\n```diff\n{diff}\n```\n</details>"
 
 
 def format_line_changes(diff: str | None) -> str:
@@ -207,6 +213,32 @@ def _format_pipeline_tools(context: Context) -> str | None:
     return "\n\n".join(parts)
 
 
+def _review_notes(context: Context) -> dict[Path, list[str]]:
+    """Return the entries the LLM removed or retyped, per curated file."""
+    notes = {}
+    for outcome in context.file_outcomes:
+        if (
+            outcome.role in ("CONFIG_FILE", *CURATED_STEP_FILE_KEYS)
+            and outcome.reference_path is not None
+            and outcome.path not in notes
+            and outcome.path.exists()
+        ):
+            notes[outcome.path] = review_notes(outcome.path, outcome.reference_path)
+    return {path: file_notes for path, file_notes in notes.items() if file_notes}
+
+
+def _format_review_notes(context: Context, notes: dict[Path, list[str]]) -> str:
+    """Format ``notes`` as one line per file."""
+    lines = [
+        f"`{path.name}`: " + "; ".join(file_notes) for path, file_notes in notes.items()
+    ]
+    return (
+        f"### Changes to check\n\nCompared with {context.reference_version}, these "
+        "entries were removed or changed type. Their diffs are expanded below.\n\n"
+        + format_bullets(lines)
+    )
+
+
 def build_pr_description(context: Context, issues: Sequence[str]) -> str:
     """Build a Markdown PR description of the run.
 
@@ -257,16 +289,22 @@ def build_pr_description(context: Context, issues: Sequence[str]) -> str:
     pipeline_tools_section = _format_pipeline_tools(context)
     if pipeline_tools_section is not None:
         sections.append(pipeline_tools_section)
+    notes = _review_notes(context)
+    if notes:
+        sections.append(_format_review_notes(context, notes))
 
     run_details = _format_run_details()
-    changed = [(path.name, diff) for path, diff in diffs.items() if diff]
+    changed = [(path, diff) for path, diff in diffs.items() if diff]
     if changed:
         heading = f"### Config file diffs against {context.reference_version}"
         # room left for the diff blocks, shared equally between them
         overhead = len("\n\n".join([*sections, heading, run_details]))
         overhead += 200 * len(changed)
         max_chars = max((PR_DESCRIPTION_MAX_CHARS - overhead) // len(changed), 0)
-        blocks = [_format_diff_block(name, diff, max_chars) for name, diff in changed]
+        blocks = [
+            _format_diff_block(path.name, diff, max_chars, path in notes)
+            for path, diff in changed
+        ]
         sections.append("\n\n".join([heading, *blocks]))
     sections.append(run_details)
 

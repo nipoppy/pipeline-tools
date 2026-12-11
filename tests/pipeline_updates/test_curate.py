@@ -2620,3 +2620,62 @@ def test_update_config_with_llm_logs_run_summary(tmp_path: Path, monkeypatch, ca
         "LLM calls: 3 files curated, 1 copied, 0 removed; validation passed."
     )
     assert "Validating the curated config." in caplog.messages
+
+
+def test_pr_description_changes_to_check(tmp_path: Path):
+    config_dir = _make_processing_pipeline_with_reference(tmp_path)
+    context = _build_context(
+        config_dir, reference_dir=config_dir.with_name("fmriprep-25.2.4")
+    )
+    reference = tmp_path / "reference-invocation.json"
+    reference.write_text(json.dumps({"nthreads": 8, "keep": True}))
+    curated = tmp_path / "invocation.json"
+    curated.write_text(json.dumps({"nthreads": "8"}))
+    context.file_outcomes = [
+        curate_context.FileOutcome(
+            path=curated,
+            role="INVOCATION_FILE",
+            step_name=step,
+            action="curated",
+            reference_path=reference,
+        )
+        # steps that share a file list it once
+        for step in ("prepare", "convert")
+    ]
+    # changed values only: nothing to check
+    reference_tracker = tmp_path / "reference-tracker.json"
+    reference_tracker.write_text(json.dumps({"PATHS": ["a"]}))
+    tracker = tmp_path / "tracker.json"
+    tracker.write_text(json.dumps({"PATHS": ["a", "b"]}))
+    context.file_outcomes.append(
+        curate_context.FileOutcome(
+            path=tracker,
+            role="TRACKER_CONFIG_FILE",
+            step_name="prepare",
+            action="curated",
+            reference_path=reference_tracker,
+        )
+    )
+
+    description = curate_pr.build_pr_description(context, [])
+
+    assert "### Changes to check" in description
+    assert (
+        '- `invocation.json`: `nthreads` changed from int 8 to str "8"; '
+        "`keep` removed\n"
+    ) in description
+    assert "`tracker.json`:" not in description
+    # the diff of a file with notes is expanded
+    assert description.count("<details open><summary>invocation.json</summary>") == 1
+    assert "<details><summary>tracker.json</summary>" in description
+
+
+def test_pr_description_no_changes_to_check(tmp_path: Path):
+    config_dir = _make_processing_pipeline_with_reference(tmp_path)
+    context = _build_context(
+        config_dir, reference_dir=config_dir.with_name("fmriprep-25.2.4")
+    )
+
+    description = curate_pr.build_pr_description(context, [])
+
+    assert "### Changes to check" not in description
