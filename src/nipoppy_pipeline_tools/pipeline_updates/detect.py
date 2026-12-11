@@ -51,8 +51,13 @@ def has_open_pull_request(branch: str) -> bool:
     return bool(json.loads(output))
 
 
+def version_name(tag: str) -> str:
+    """Return the version that git ``tag`` names, without a ``v`` prefix."""
+    return tag[1:] if tag[:1] in ("v", "V") and tag[1:2].isdigit() else tag
+
+
 def _releases_after(raw_versions: list[str], latest: Version) -> list[str]:
-    """Return the versions in ``raw_versions`` newer than ``latest``, oldest first.
+    """Return the tags in ``raw_versions`` newer than ``latest``, oldest first.
 
     Names that aren't versions, and pre-releases, are left out.
     """
@@ -108,13 +113,15 @@ def output_dir(reference: Bundle, version: str) -> Path:
 
 def _matrix_entry(
     name: str,
-    version: str,
+    tag: str,
     settings: UpdateSettings,
     reference: Bundle,
     repo_root: Path,
 ) -> dict[str, Any]:
+    version = version_name(tag)
     return {
         "name": name,
+        "tag": tag,
         "version": version,
         "reference_version": reference.pipeline_version,
         "pipeline_type": reference.pipeline_type_value,
@@ -153,6 +160,8 @@ def detect_new_versions(
 
     A new version is a final GitHub release or tag newer than the latest version
     in ``history``, whose pipeline directory in ``bundles`` is the reference.
+    Each entry has the git ``tag`` and the ``version``, which is the tag
+    without a ``v`` prefix.
     Versions whose output directory exists, or that have an open pull request
     from ``<pr_branch_prefix><name>-<version>``, are left out with a warning.
     Raises SetupError if a pipeline has no usable history, and GitHubError if gh
@@ -165,11 +174,11 @@ def detect_new_versions(
             continue
         reference = reference_bundle(name, history, bundles)
         upstream = fetch_versions(settings.github_repo, settings.version_source)
-        for version in _releases_after(upstream, Version(history.latest(name))):
-            entry = _matrix_entry(name, version, settings, reference, repo_root)
+        for tag in _releases_after(upstream, Version(history.latest(name))):
+            entry = _matrix_entry(name, tag, settings, reference, repo_root)
             reason = _skip_reason(entry, repo_root, pr_branch_prefix)
             if reason is None:
                 entries.append(entry)
             else:
-                logger.warning("Skipping %s %s: %s.", name, version, reason)
+                logger.warning("Skipping %s %s: %s.", name, entry["version"], reason)
     return entries

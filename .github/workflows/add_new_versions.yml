@@ -193,7 +193,7 @@ jobs:
         with:
           persist-credentials: false
           repository: ${{ matrix.github_repo }}
-          ref: ${{ matrix.version }}
+          ref: ${{ matrix.tag }}
           path: ${{ env.PIPELINE_REPO_DIR }}
           # the source code diff needs the tags of both versions
           fetch-depth: 0

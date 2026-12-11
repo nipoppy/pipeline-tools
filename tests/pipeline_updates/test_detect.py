@@ -51,9 +51,12 @@ def _detect(repo, history=None, pr_branch_prefix=None):
 def test_detect_new_versions(update_repo, github):
     entries = _detect(update_repo)
 
-    assert [e["version"] for e in entries] == ["1.2.0", "v1.10.0"]
+    assert [e["tag"] for e in entries] == ["1.2.0", "v1.10.0"]
+    assert [e["version"] for e in entries] == ["1.2.0", "1.10.0"]
+    assert entries[1]["output_dir"] == "pipelines/processing/tool-1.10.0"
     assert entries[0] == {
         "name": "tool",
+        "tag": "1.2.0",
         "version": "1.2.0",
         "reference_version": "1.1.0",
         "pipeline_type": "processing",
@@ -86,7 +89,7 @@ def test_detect_new_versions_skips_existing_directory(update_repo, github):
 
     entries = _detect(update_repo)
 
-    assert [e["version"] for e in entries] == ["v1.10.0"]
+    assert [e["version"] for e in entries] == ["1.10.0"]
 
 
 def test_detect_new_versions_skips_open_pull_request(update_repo, github):
@@ -94,7 +97,7 @@ def test_detect_new_versions_skips_open_pull_request(update_repo, github):
 
     entries = _detect(update_repo, pr_branch_prefix="bot/draft-")
 
-    assert [e["version"] for e in entries] == ["v1.10.0"]
+    assert [e["version"] for e in entries] == ["1.10.0"]
 
 
 def test_detect_new_versions_does_not_check_pull_requests_without_prefix(
@@ -138,3 +141,11 @@ def test_gh_error(monkeypatch):
 
     with pytest.raises(detect.GitHubError):
         detect.gh("api", "repos/example/tool/tags")
+
+
+@pytest.mark.parametrize(
+    "tag,version",
+    [("v1.3.4", "1.3.4"), ("V2.0", "2.0"), ("1.0", "1.0"), ("version1", "version1")],
+)
+def test_version_name(tag, version):
+    assert detect.version_name(tag) == version

@@ -4,8 +4,28 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from nipoppy_pipeline_tools.git import git
+from packaging.version import InvalidVersion, Version
+
+from nipoppy_pipeline_tools.git import GitError, git
 from nipoppy_pipeline_tools.paths import is_under
+
+
+def find_tag(repo_path: str | Path, version: str) -> str:
+    """Return the git tag of ``version`` in ``repo_path``, e.g. ``v1.0`` for 1.0.
+
+    A tag named exactly ``version`` comes first. Raises GitError if no tag is
+    that version.
+    """
+    tags = git(Path(repo_path), "tag", "--list").splitlines()
+    if version in tags:
+        return version
+    for tag in tags:
+        try:
+            if Version(tag) == Version(version):
+                return tag
+        except InvalidVersion:
+            continue
+    raise GitError(f"No tag of version {version} in {repo_path}.")
 
 
 def _is_source(path: str, source_code_directory: str) -> bool:
@@ -27,12 +47,15 @@ def source_diff(
     version: str,
     source_code_directory: str,
 ) -> str:
-    """Return the diff of ``source_code_directory`` from one git ref to another.
+    """Return the diff of ``source_code_directory`` from one version to another.
 
-    Test files are left out. Returns an empty string if no source file changed.
-    Raises GitError if git fails, e.g. for an unknown ref.
+    The versions are found among the repo's tags (see find_tag). Test files are
+    left out. Returns an empty string if no source file changed. Raises GitError
+    if git fails or a version has no tag.
     """
     repo_path = Path(repo_path)
+    reference_version = find_tag(repo_path, reference_version)
+    version = find_tag(repo_path, version)
     changed = git(repo_path, "diff", "--name-only", reference_version, version)
     paths = [p for p in changed.splitlines() if _is_source(p, source_code_directory)]
     if not paths:

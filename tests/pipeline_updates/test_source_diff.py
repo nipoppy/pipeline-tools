@@ -8,6 +8,7 @@ from helpers import git
 from nipoppy_pipeline_tools.git import GitError
 from nipoppy_pipeline_tools.pipeline_updates.source_diff import (
     _is_source,
+    find_tag,
     source_diff,
 )
 
@@ -64,5 +65,20 @@ def test_source_diff_empty_when_no_source_changed(repo):
 
 
 def test_source_diff_unknown_ref(repo):
-    with pytest.raises(GitError):
+    with pytest.raises(GitError, match="No tag of version 3.0"):
         source_diff(repo, "1.0", "3.0", "pkg")
+
+
+def test_source_diff_finds_v_prefixed_tags(repo):
+    git(repo, "tag", "v2.1", "2.0")
+
+    assert source_diff(repo, "1.0", "2.1", "pkg") == source_diff(
+        repo, "1.0", "2.0", "pkg"
+    )
+
+
+def test_find_tag_prefers_exact_name(repo):
+    git(repo, "tag", "v1.0", "1.0")
+
+    assert find_tag(repo, "1.0") == "1.0"
+    assert find_tag(repo, "v1.0") == "v1.0"
