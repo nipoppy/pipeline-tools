@@ -231,7 +231,8 @@ JOB_ID_PATTERN='^job\.[0-9]{8}_[0-9]{4}-[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\.[A-Za-
 
 # Print the label of PIPELINE in a job id: its directory name.
 job_label() {
-    local label=${1##*/}
+    local label=${1%/}
+    label=${label##*/}
     label=${label//[^A-Za-z0-9._+-]/-}
     while [[ $label == [._+-]* ]]; do label=${label:1}; done
     label=${label:0:64}
