@@ -20,13 +20,15 @@ MD5 checksums with the record.
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nipoppy_pipeline_tools.paths import repo_relative
-from nipoppy_pipeline_tools.schemas.versioning import require_major_version
+from nipoppy_pipeline_tools.schemas.versioning import (
+    json_indent,
+    require_major_version,
+)
 
 ZENODO_IDS_FILENAME = "zenodo_ids.json"
 ZENODO_IDS_SCHEMA_VERSION = "1.0"
@@ -78,8 +80,7 @@ class ZenodoIds(BaseModel):
         path = Path(path)
         data = self.model_dump()
         data["concepts"] = dict(sorted(data["concepts"].items()))
-        indent = _indentation(path.read_text()) if path.exists() else None
-        path.write_text(json.dumps(data, indent=indent or 2) + "\n")
+        path.write_text(json.dumps(data, indent=json_indent(path)) + "\n")
 
     def by_path(self, path: str) -> tuple[str, ZenodoIdEntry] | None:
         """Return the concept id and entry for bundle ``path``, if any."""
@@ -87,9 +88,3 @@ class ZenodoIds(BaseModel):
             if entry.path == path:
                 return concept_id, entry
         return None
-
-
-def _indentation(text: str) -> str | None:
-    """Return the indentation of the first indented line of ``text``, if any."""
-    match = re.search(r"^([ \t]+)\S", text, re.MULTILINE)
-    return match.group(1) if match else None

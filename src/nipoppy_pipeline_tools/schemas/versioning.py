@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 
@@ -20,3 +22,13 @@ def require_major_version(data: Any, expected: str, name: str) -> dict[str, Any]
             f"of pipeline-tools reads {expected.split('.')[0]}.x."
         )
     return data
+
+
+def json_indent(path: Path) -> str:
+    """Return the indentation of the JSON file at ``path``, or 2 spaces.
+
+    The default is for a missing file or one without indented lines.
+    """
+    text = path.read_text() if path.exists() else ""
+    match = re.search(r"^([ \t]+)\S", text, re.MULTILINE)
+    return match.group(1) if match else "  "

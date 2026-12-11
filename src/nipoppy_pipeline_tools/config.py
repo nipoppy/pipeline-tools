@@ -1,8 +1,8 @@
 """Schemas of ``policy.yml`` and ``setup.yml`` in ``.nipoppy-pipeline-tools/``.
 
 The policy decides what passes, so changing it can weaken safety; protect it with
-CODEOWNERS. The setup only holds inputs for running the checks and is the
-file that bots edit.
+CODEOWNERS. The setup only holds inputs for running the checks and drafting new
+pipeline versions, and is the file that bots edit.
 """
 
 from __future__ import annotations
@@ -294,6 +294,56 @@ class PipelineSetup(_Model):
         return None if value is None else repo_relative(value)
 
 
+_GITHUB_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_PARSER_LOCATION = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$")
+
+
+class UpdateSettings(_Model):
+    """How ``detect-versions`` and ``draft-config`` find and draft new versions."""
+
+    github_repo: str = Field(
+        description="GitHub repository of the pipeline, e.g. nipreps/fmriprep."
+    )
+    version_source: Literal["releases", "tags"] = Field(
+        description="Whether new versions are GitHub releases or only tags."
+    )
+    parser_type: str = Field(
+        description="Type of the pipeline's command-line parser, e.g. argparse, "
+        "as python-cli-to-boutiques expects it."
+    )
+    parser_location: str = Field(
+        description="Python path of the parser, as MODULE:ATTRIBUTE, e.g. "
+        "fmriprep.cli.parser:_build_parser."
+    )
+    docker_image: str = Field(
+        description="Container image without a tag, e.g. nipreps/fmriprep. The "
+        "version is its tag."
+    )
+    source_code_directory: str = Field(
+        description="Directory with the pipeline's source code, relative to its "
+        "repository root. Its changes are summarized for the LLM."
+    )
+
+    @field_validator("github_repo")
+    @classmethod
+    def _owner_and_name(cls, value: str) -> str:
+        if not _GITHUB_REPO.match(value):
+            raise ValueError(f"Expected OWNER/NAME, got {value!r}.")
+        return value
+
+    @field_validator("parser_location")
+    @classmethod
+    def _module_and_attribute(cls, value: str) -> str:
+        if not _PARSER_LOCATION.match(value):
+            raise ValueError(f"Expected MODULE:ATTRIBUTE, got {value!r}.")
+        return value
+
+    @field_validator("source_code_directory")
+    @classmethod
+    def _relative(cls, value: str) -> str:
+        return repo_relative(value)
+
+
 class PipelineEntry(PipelineSetup):
     """Setup for every version of a pipeline, keyed by pipeline name.
 
@@ -303,6 +353,11 @@ class PipelineEntry(PipelineSetup):
     """
 
     versions: dict[str, PipelineSetup] = Field(default_factory=dict)
+    updates: UpdateSettings | None = Field(
+        default=None,
+        description="Settings for drafting the config files of new versions. "
+        "Pipelines without them are left out of detect-versions.",
+    )
 
 
 _DEFAULT_SLURM = SlurmResources(mem="64G", cpus=8, time="12:00:00")
