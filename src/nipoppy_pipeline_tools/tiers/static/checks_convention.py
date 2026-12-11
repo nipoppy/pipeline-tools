@@ -197,6 +197,51 @@ def _script_found(script: str, config, bundle_dirs: dict) -> bool:
     return bundle_dir is not None and bundle_dir.joinpath(*path.parts[2:]).is_file()
 
 
+def _own_paths(bundle: Bundle, config) -> list[tuple[str, str]]:
+    """Return the ``[[NIPOPPY_DPATH_PIPELINES]]`` paths to this bundle's files.
+
+    Each is found in ``config.json`` or a step file, and returned with that
+    file's name and the path relative to the bundle.
+    """
+    texts = [(CONFIG_FILENAME, config.model_dump_json())]
+    for field in STEP_FILE_FIELDS:
+        for name in step_files(config, field):
+            try:
+                texts.append((name, (bundle.path / name).read_text()))
+            except (OSError, UnicodeDecodeError):
+                continue
+    own_dir = install_dir(config)
+    paths = []
+    for name, text in texts:
+        for value in STORE_PATH.findall(text):
+            path = store_path(value, config)
+            if path is not None and "/".join(path.parts[:2]) == own_dir:
+                paths.append((name, "/".join(path.parts[2:])))
+    return paths
+
+
+@register_check("static/convention/own-paths-exist")
+def check_own_paths_exist(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
+    """Report ``[[NIPOPPY_DPATH_PIPELINES]]`` paths to missing files of the bundle.
+
+    Such a path, e.g. a BIDS filter in an invocation, points into the
+    pipeline's own directory once it is installed.
+    """
+    config = load_pipeline_config(bundle)
+    findings = []
+    for name, path in dict.fromkeys(_own_paths(bundle, config)):
+        if path and not (bundle.path / path).exists():
+            findings.append(
+                Finding(
+                    "static/convention/own-paths-exist",
+                    f"{path} is used here but isn't in the pipeline directory.",
+                    file=name,
+                    subject=path,
+                )
+            )
+    return findings
+
+
 @register_check("static/convention/unreferenced-files")
 def check_unreferenced_files(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report bundle files that nothing in the bundle refers to.
@@ -207,20 +252,9 @@ def check_unreferenced_files(bundle: Bundle, ctx: CheckContext) -> list[Finding]
     """
     config = load_pipeline_config(bundle)
     referenced = {CONFIG_FILENAME} | DOCUMENTATION_FILES
-    texts = [config.model_dump_json()]
     for field in STEP_FILE_FIELDS:
-        for name in step_files(config, field):
-            referenced.add(name)
-            try:
-                texts.append((bundle.path / name).read_text())
-            except (OSError, UnicodeDecodeError):
-                continue
-    own_dir = install_dir(config)
-    for text in texts:
-        for value in STORE_PATH.findall(text):
-            path = store_path(value, config)
-            if path is not None and "/".join(path.parts[:2]) == own_dir:
-                referenced.add("/".join(path.parts[2:]))
+        referenced.update(step_files(config, field))
+    referenced.update(path for _, path in _own_paths(bundle, config))
     return [
         Finding(
             "static/convention/unreferenced-files",

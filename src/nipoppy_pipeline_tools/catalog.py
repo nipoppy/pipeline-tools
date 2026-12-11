@@ -70,6 +70,11 @@ CHECK_CATALOG: dict[str, tuple[Tier, Severity, str]] = {
         "Bidsification: one UPDATE_STATUS step",
     ),
     "static/convention/script-exists": (STATIC, W, "Extraction script_path exists"),
+    "static/convention/own-paths-exist": (
+        STATIC,
+        E,
+        "Paths into the pipeline directory exist",
+    ),
     "static/convention/unreferenced-files": (
         STATIC,
         W,

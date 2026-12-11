@@ -92,7 +92,7 @@ class TestStaticTier:
         result = run_tier(Tier.STATIC, bundle, context(tmp_path))
         assert result.findings == []
         assert result.status == TierStatus.PASSED
-        assert len(result.checks_run) == 16 and not result.skipped_checks
+        assert len(result.checks_run) == 17 and not result.skipped_checks
 
 
 def _config_without_schema_version() -> dict:
@@ -368,6 +368,29 @@ class TestConventionChecks:
         )
         findings = run(static_convention.check_unreferenced_files, bundle, tmp_path)
         assert [(f.file, f.subject) for f in findings] == [("extra.json", "extra.json")]
+
+    def test_own_paths_exist(self, tmp_path):
+        own = "[[NIPOPPY_DPATH_PIPELINES]]/processing/tool-1.0.0"
+        invocation = {
+            "filter": f"{own}/filter.json",
+            "missing": f"{own}/missing.json",
+            "other": "[[NIPOPPY_DPATH_PIPELINES]]/processing/other-1.0/x.json",
+        }
+        bundle = make_bundle(
+            tmp_path, files={"invocation.json": invocation, "filter.json": {}}
+        )
+        findings = run(static_convention.check_own_paths_exist, bundle, tmp_path)
+        assert [(f.file, f.subject) for f in findings] == [
+            ("invocation.json", "missing.json")
+        ]
+        # an error by default
+        result = run_tier(Tier.STATIC, bundle, context(tmp_path))
+        (finding,) = [
+            f
+            for f in result.findings
+            if f.check_id == "static/convention/own-paths-exist"
+        ]
+        assert finding.blocking
 
     def test_conventions_skip_on_invalid_config(self, tmp_path):
         bundle = make_bundle(tmp_path, files={"config.json": "{bad"})

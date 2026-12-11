@@ -161,6 +161,7 @@ A `static/safety/*` error can only be bypassed by an `exemptions` entry for one 
 | static | `static/convention/no-bind-flag` | warning | `--bind` in `config.json` instead of `BIND_PATHS` |
 | static | `static/convention/update-status` | warning | A bidsification pipeline without exactly one `UPDATE_STATUS` step |
 | static | `static/convention/script-exists` | warning | An extraction pipeline whose `script_path` doesn't exist |
+| static | `static/convention/own-paths-exist` | error | A `[[NIPOPPY_DPATH_PIPELINES]]` path to a file of the pipeline that isn't in its directory, e.g. a BIDS filter in an invocation |
 | static | `static/convention/unreferenced-files` | warning | Files in the pipeline directory that `config.json` doesn't use |
 | static | `static/safety/image-registry` | error | A container image outside `registry_allowlist` |
 | static | `static/safety/shell-characters` | error | Shell characters such as `;`, `\|` or `$(` in a command line or invocation |
