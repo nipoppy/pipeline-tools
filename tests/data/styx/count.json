@@ -1,0 +1,23 @@
+{
+    "schema-version": "0.5+styx",
+    "name": "tool",
+    "description": "A test tool.",
+    "tool-version": "1.0.0",
+    "command-line": "tool [VERBOSE]",
+    "inputs": [
+        {
+            "id": "verbose",
+            "type": {
+                "name": "verbose_token",
+                "id": "verbose_token",
+                "command-line": "--verbose",
+                "inputs": []
+            },
+            "value-key": "[VERBOSE]",
+            "optional": true,
+            "list": true,
+            "min-list-entries": 0,
+            "name": "verbose"
+        }
+    ]
+}

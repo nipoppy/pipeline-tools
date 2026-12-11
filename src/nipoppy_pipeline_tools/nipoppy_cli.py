@@ -109,6 +109,19 @@ def install_pipeline(study_root: Path, source: Path) -> None:
     )
 
 
+def create_pipeline(output_dir: Path, pipeline_type: str, descriptor: Path) -> None:
+    """Write starting config files for ``descriptor`` to the new ``output_dir``."""
+    run_nipoppy(
+        "pipeline",
+        "create",
+        "--type",
+        pipeline_type,
+        "--source-descriptor",
+        str(descriptor),
+        str(output_dir),
+    )
+
+
 @dataclass
 class UploadResult:
     """Outcome of ``nipoppy pipeline upload``."""

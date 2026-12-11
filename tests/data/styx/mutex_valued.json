@@ -1,0 +1,120 @@
+{
+    "schema-version": "0.5+styx",
+    "name": "tool",
+    "description": "A test tool.",
+    "tool-version": "1.0.0",
+    "command-line": "tool [FS_SUBJECTS_DIR_OR_RUN_RECONALL] [DICOM_DIR_TEMPLATE_OR_FILES] [ATLASES_OR_SKIP_PARCELLATION]",
+    "inputs": [
+        {
+            "id": "fs_subjects_dir_or_run_reconall",
+            "type": [
+                {
+                    "command-line": "--fs-subjects-dir [FS_SUBJECTS_DIR]",
+                    "inputs": [
+                        {
+                            "id": "fs_subjects_dir",
+                            "type": "String",
+                            "value-key": "[FS_SUBJECTS_DIR]",
+                            "name": "fs_subjects_dir"
+                        }
+                    ],
+                    "name": "fs-subjects-dir",
+                    "id": "fs_subjects_dir"
+                },
+                {
+                    "name": "run_reconall",
+                    "id": "run_reconall",
+                    "command-line": "[RUN_RECONALL]",
+                    "inputs": [
+                        {
+                            "id": "run_reconall",
+                            "type": "String",
+                            "value-key": "[RUN_RECONALL]",
+                            "value-choices": [
+                                "--fs-no-reconall"
+                            ],
+                            "name": "run_reconall"
+                        }
+                    ]
+                }
+            ],
+            "value-key": "[FS_SUBJECTS_DIR_OR_RUN_RECONALL]",
+            "optional": true,
+            "name": "fs_subjects_dir_or_run_reconall"
+        },
+        {
+            "id": "dicom_dir_template_or_files",
+            "type": [
+                {
+                    "command-line": "--dicom_dir_template [DICOM_DIR_TEMPLATE]",
+                    "inputs": [
+                        {
+                            "id": "dicom_dir_template",
+                            "type": "String",
+                            "value-key": "[DICOM_DIR_TEMPLATE]",
+                            "name": "dicom_dir_template"
+                        }
+                    ],
+                    "name": "dicom_dir_template",
+                    "id": "dicom_dir_template"
+                },
+                {
+                    "command-line": "--files [FILES]",
+                    "inputs": [
+                        {
+                            "id": "files",
+                            "type": "String",
+                            "value-key": "[FILES]",
+                            "list": true,
+                            "min-list-entries": 0,
+                            "name": "files"
+                        }
+                    ],
+                    "name": "files",
+                    "id": "files"
+                }
+            ],
+            "value-key": "[DICOM_DIR_TEMPLATE_OR_FILES]",
+            "name": "dicom_dir_template_or_files"
+        },
+        {
+            "id": "atlases_or_skip_parcellation",
+            "type": [
+                {
+                    "command-line": "--atlases [ATLASES]",
+                    "inputs": [
+                        {
+                            "id": "atlases",
+                            "type": "String",
+                            "value-key": "[ATLASES]",
+                            "list": true,
+                            "min-list-entries": 1,
+                            "name": "atlases"
+                        }
+                    ],
+                    "name": "atlases",
+                    "id": "atlases"
+                },
+                {
+                    "name": "skip_parcellation",
+                    "id": "skip_parcellation",
+                    "command-line": "[SKIP_PARCELLATION]",
+                    "inputs": [
+                        {
+                            "id": "skip_parcellation",
+                            "type": "String",
+                            "value-key": "[SKIP_PARCELLATION]",
+                            "value-choices": [
+                                "--skip-parcellation"
+                            ],
+                            "name": "skip_parcellation"
+                        }
+                    ]
+                }
+            ],
+            "value-key": "[ATLASES_OR_SKIP_PARCELLATION]",
+            "optional": true,
+            "name": "atlases_or_skip_parcellation"
+        }
+    ]
+}

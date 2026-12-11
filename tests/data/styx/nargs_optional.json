@@ -1,0 +1,81 @@
+{
+    "schema-version": "0.5+styx",
+    "name": "tool",
+    "description": "A test tool.",
+    "tool-version": "1.0.0",
+    "command-line": "tool [BIDS_DIR] [CIFTI_OUTPUT] [HMC_INIT_FRAME] [NPROCS]",
+    "inputs": [
+        {
+            "id": "bids_dir",
+            "type": "String",
+            "value-key": "[BIDS_DIR]",
+            "name": "bids_dir"
+        },
+        {
+            "id": "cifti_output",
+            "type": {
+                "command-line": "--cifti-output [CIFTI_OUTPUT]",
+                "inputs": [
+                    {
+                        "id": "cifti_output",
+                        "type": "String",
+                        "value-key": "[CIFTI_OUTPUT]",
+                        "optional": true,
+                        "value-choices": [
+                            "91k",
+                            "170k"
+                        ],
+                        "name": "cifti_output"
+                    }
+                ],
+                "id": "cifti_output",
+                "name": "cifti_output"
+            },
+            "value-key": "[CIFTI_OUTPUT]",
+            "optional": true,
+            "name": "cifti_output",
+            "description": "Default: false"
+        },
+        {
+            "id": "hmc_init_frame",
+            "type": {
+                "command-line": "--hmc-init-frame [HMC_INIT_FRAME]",
+                "inputs": [
+                    {
+                        "id": "hmc_init_frame",
+                        "type": "String",
+                        "value-key": "[HMC_INIT_FRAME]",
+                        "optional": true,
+                        "name": "hmc_init_frame"
+                    }
+                ],
+                "id": "hmc_init_frame",
+                "name": "hmc_init_frame"
+            },
+            "value-key": "[HMC_INIT_FRAME]",
+            "optional": true,
+            "name": "hmc_init_frame"
+        },
+        {
+            "id": "nprocs",
+            "type": {
+                "command-line": "--nprocs [NPROCS]",
+                "inputs": [
+                    {
+                        "id": "nprocs",
+                        "type": "Number",
+                        "value-key": "[NPROCS]",
+                        "optional": true,
+                        "integer": true,
+                        "name": "nprocs"
+                    }
+                ],
+                "id": "nprocs",
+                "name": "nprocs"
+            },
+            "value-key": "[NPROCS]",
+            "optional": true,
+            "name": "nprocs"
+        }
+    ]
+}

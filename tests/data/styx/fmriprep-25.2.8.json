@@ -1,0 +1,759 @@
+{
+    "schema-version": "0.5+styx",
+    "name": "fmriprep",
+    "description": "fMRIPrep: fMRI PREProcessing workflows v25.2.8",
+    "tool-version": "25.2.8",
+    "command-line": "fmriprep [BIDS_DIR] [OUTPUT_DIR] [ANALYSIS_LEVEL] [SKIP_BIDS_VALIDATION] [PARTICIPANT_LABEL] [SESSION_LABEL] [TASK_ID] [ECHO_IDX] [SUBJECT_ANATOMICAL_REFERENCE] [TRACK_SESSIONS] [BIDS_FILTER_FILE] [DERIVATIVES] [BIDS_DATABASE_DIR] [NPROCS] [OMP_NTHREADS] [MEM] [LOW_MEM] [USE_PLUGIN] [SLOPPY] [ANAT_ONLY] [LEVEL] [BOILERPLATE_ONLY] [REPORTS_ONLY] [IGNORE] [FORCE] [OUTPUT_SPACES] [LONGITUDINAL] [BOLD2ANAT_INIT] [BOLD2ANAT_DOF] [FORCE_BBR] [FORCE_NO_BBR] [SLICE_TIME_REF] [DUMMY_SCANS] [FALLBACK_TOTAL_READOUT_TIME] [RANDOM_SEED] [ME_T2S_FIT_METHOD] [OUTPUT_LAYOUT] [ME_OUTPUT_ECHOS] [AGGREGATE_SESSION_REPORTS] [MEDIAL_SURFACE_NAN] [PROJECT_GOODVOXELS] [MD_ONLY_BOILERPLATE] [CIFTI_OUTPUT] [MSM] [RETURN_ALL_COMPONENTS] [FD_SPIKE_THRESHOLD] [DVARS_SPIKE_THRESHOLD] [SKULL_STRIP_TEMPLATE] [SKULL_STRIP_FIXED_SEED] [SKULL_STRIP_T1W] [FMAP_BSPLINE] [FMAP_NO_DEMEAN] [USE_SYN_SDC] [FORCE_SYN] [FS_LICENSE_FILE] [FS_SUBJECTS_DIR] [SUBMM_RECON] [FS_NO_RECONALL] [FS_NO_RESUME] [TRACK_CARBON] [COUNTRY_CODE] [VERBOSE] [WORK_DIR] [CLEAN_WORKDIR] [RESOURCE_MONITOR] [CONFIG_FILE] [WRITE_GRAPH] [STOP_ON_FIRST_CRASH] [NOTRACK] [DEBUG]",
+    "inputs": [
+        {
+            "id": "bids_dir",
+            "type": "String",
+            "value-key": "[BIDS_DIR]",
+            "description": "The root folder of a BIDS valid dataset (sub-XXXXX folders should be found at the top level in this folder).",
+            "name": "bids_dir"
+        },
+        {
+            "id": "output_dir",
+            "type": "File",
+            "value-key": "[OUTPUT_DIR]",
+            "description": "The output path for the outcomes of preprocessing and visual reports",
+            "name": "output_dir"
+        },
+        {
+            "id": "analysis_level",
+            "type": "String",
+            "value-key": "[ANALYSIS_LEVEL]",
+            "description": "Processing stage to be run, only \"participant\" in the case of fMRIPrep (see BIDS-Apps specification).",
+            "value-choices": [
+                "participant"
+            ],
+            "name": "analysis_level"
+        },
+        {
+            "id": "skip_bids_validation",
+            "type": "Flag",
+            "value-key": "[SKIP_BIDS_VALIDATION]",
+            "description": "Assume the input dataset is BIDS compliant and skip the validation",
+            "optional": true,
+            "command-line-flag": "--skip_bids_validation",
+            "name": "skip_bids_validation"
+        },
+        {
+            "id": "participant_label",
+            "type": "String",
+            "value-key": "[PARTICIPANT_LABEL]",
+            "description": "A space delimited list of participant identifiers or a single identifier (the sub- prefix can be removed)",
+            "optional": true,
+            "list": true,
+            "min-list-entries": 1,
+            "command-line-flag": "--participant-label",
+            "name": "participant_label"
+        },
+        {
+            "id": "session_label",
+            "type": "String",
+            "value-key": "[SESSION_LABEL]",
+            "description": "A space delimited list of session identifiers or a single identifier (the ses- prefix can be removed)",
+            "optional": true,
+            "list": true,
+            "min-list-entries": 1,
+            "command-line-flag": "--session-label",
+            "name": "session_label"
+        },
+        {
+            "id": "task_id",
+            "type": "String",
+            "value-key": "[TASK_ID]",
+            "description": "Select a specific task to be processed",
+            "optional": true,
+            "command-line-flag": "--task-id",
+            "name": "task_id"
+        },
+        {
+            "id": "echo_idx",
+            "type": "Number",
+            "value-key": "[ECHO_IDX]",
+            "description": "Select a specific echo to be processed in a multiecho series",
+            "optional": true,
+            "command-line-flag": "--echo-idx",
+            "integer": true,
+            "name": "echo_idx"
+        },
+        {
+            "id": "subject_anatomical_reference",
+            "type": "String",
+            "value-key": "[SUBJECT_ANATOMICAL_REFERENCE]",
+            "description": "Method to produce the reference anatomical space:\n\t\"first-lex\" will use the first image in lexicographical order\n\t\"unbiased\" will construct an unbiased template from all images (previously \"--longitudinal\")\n\t\"sessionwise\" will independently process each session. If multiple runs are found, the behavior will be similar to \"first-lex\" for each session. (Default: \"first-lex\")",
+            "optional": true,
+            "command-line-flag": "--subject-anatomical-reference",
+            "value-choices": [
+                "first-lex",
+                "unbiased",
+                "sessionwise"
+            ],
+            "name": "subject_anatomical_reference"
+        },
+        {
+            "id": "track_sessions",
+            "type": "String",
+            "value-key": "[TRACK_SESSIONS]",
+            "description": "Track and append session IDs. If disabled, sessions will not be tracked nor appended to FreeSurfer subject ID.",
+            "optional": true,
+            "value-choices": [
+                "--track-sessions",
+                "--no-track-sessions"
+            ],
+            "name": "track_sessions"
+        },
+        {
+            "id": "bids_filter_file",
+            "type": "String",
+            "value-key": "[BIDS_FILTER_FILE]",
+            "description": "A JSON file describing custom BIDS input filters using PyBIDS. For further details, please check out https://fmriprep.readthedocs.io/en/25.2.8/faq.html#how-do-I-select-only-certain-files-to-be-input-to-fMRIPrep",
+            "optional": true,
+            "command-line-flag": "--bids-filter-file",
+            "name": "bids_filter_file"
+        },
+        {
+            "id": "derivatives",
+            "type": "String",
+            "value-key": "[DERIVATIVES]",
+            "description": "Search PATH(s) for pre-computed derivatives. These may be provided as named folders (e.g., `--derivatives smriprep=/path/to/smriprep`).",
+            "optional": true,
+            "list": true,
+            "min-list-entries": 1,
+            "command-line-flag": "--derivatives",
+            "name": "derivatives"
+        },
+        {
+            "id": "bids_database_dir",
+            "type": "File",
+            "value-key": "[BIDS_DATABASE_DIR]",
+            "description": "Path to a PyBIDS database folder, for faster indexing (especially useful for large datasets). Will be created if not present.",
+            "optional": true,
+            "command-line-flag": "--bids-database-dir",
+            "name": "bids_database_dir"
+        },
+        {
+            "id": "nprocs",
+            "type": "String",
+            "value-key": "[NPROCS]",
+            "description": "Maximum number of threads across all processes",
+            "optional": true,
+            "command-line-flag": "--nprocs",
+            "name": "nprocs"
+        },
+        {
+            "id": "omp_nthreads",
+            "type": "String",
+            "value-key": "[OMP_NTHREADS]",
+            "description": "Maximum number of threads per-process",
+            "optional": true,
+            "command-line-flag": "--omp-nthreads",
+            "name": "omp_nthreads"
+        },
+        {
+            "id": "mem",
+            "type": "String",
+            "value-key": "[MEM]",
+            "description": "Upper bound memory limit for fMRIPrep processes",
+            "optional": true,
+            "command-line-flag": "--mem",
+            "name": "mem"
+        },
+        {
+            "id": "low_mem",
+            "type": "Flag",
+            "value-key": "[LOW_MEM]",
+            "description": "Attempt to reduce memory usage (will increase disk usage in working directory)",
+            "optional": true,
+            "command-line-flag": "--low-mem",
+            "name": "low_mem"
+        },
+        {
+            "id": "use_plugin",
+            "type": "String",
+            "value-key": "[USE_PLUGIN]",
+            "description": "Nipype plugin configuration file",
+            "optional": true,
+            "command-line-flag": "--use-plugin",
+            "name": "use_plugin"
+        },
+        {
+            "id": "sloppy",
+            "type": "Flag",
+            "value-key": "[SLOPPY]",
+            "description": "Use low-quality tools for speed - TESTING ONLY",
+            "optional": true,
+            "command-line-flag": "--sloppy",
+            "name": "sloppy"
+        },
+        {
+            "id": "anat_only",
+            "type": "Flag",
+            "value-key": "[ANAT_ONLY]",
+            "description": "Run anatomical workflows only",
+            "optional": true,
+            "command-line-flag": "--anat-only",
+            "name": "anat_only"
+        },
+        {
+            "id": "level",
+            "type": "String",
+            "value-key": "[LEVEL]",
+            "description": "Processing level; may be 'minimal' (nothing that can be recomputed), 'resampling' (recomputable targets that aid in resampling) or 'full' (all target outputs). (Default: \"full\")",
+            "optional": true,
+            "command-line-flag": "--level",
+            "value-choices": [
+                "minimal",
+                "resampling",
+                "full"
+            ],
+            "name": "level"
+        },
+        {
+            "id": "boilerplate_only",
+            "type": "Flag",
+            "value-key": "[BOILERPLATE_ONLY]",
+            "description": "Generate boilerplate only",
+            "optional": true,
+            "command-line-flag": "--boilerplate-only",
+            "name": "boilerplate_only"
+        },
+        {
+            "id": "reports_only",
+            "type": "Flag",
+            "value-key": "[REPORTS_ONLY]",
+            "description": "Only generate reports, don't run workflows. This will only rerun report aggregation, not reportlet generation for specific nodes.",
+            "optional": true,
+            "command-line-flag": "--reports-only",
+            "name": "reports_only"
+        },
+        {
+            "id": "ignore",
+            "type": "String",
+            "value-key": "[IGNORE]",
+            "description": "Ignore selected aspects of the input dataset to disable corresponding parts of the workflow (a space delimited list)",
+            "optional": true,
+            "list": true,
+            "min-list-entries": 1,
+            "command-line-flag": "--ignore",
+            "value-choices": [
+                "fieldmaps",
+                "slicetiming",
+                "sbref",
+                "t2w",
+                "flair",
+                "fmap-jacobian"
+            ],
+            "name": "ignore"
+        },
+        {
+            "id": "force",
+            "type": "String",
+            "value-key": "[FORCE]",
+            "description": "Force selected processing choices, overriding automatic selections (a space delimited list).\n * [no-]bbr: Use/disable boundary-based registration for BOLD-to-T1w coregistration\n             (No goodness-of-fit checks)\n * syn-sdc: Calculate SyN-SDC correction *in addition* to other fieldmaps\n",
+            "optional": true,
+            "list": true,
+            "min-list-entries": 1,
+            "command-line-flag": "--force",
+            "value-choices": [
+                "bbr",
+                "no-bbr",
+                "syn-sdc",
+                "fmap-jacobian"
+            ],
+            "name": "force"
+        },
+        {
+            "id": "output_spaces",
+            "type": "String",
+            "value-key": "[OUTPUT_SPACES]",
+            "description": "Standard and non-standard spaces to resample anatomical and functional images to. Standard spaces may be specified by the form ``<SPACE>[:cohort-<label>][:res-<resolution>][...]``, where ``<SPACE>`` is a keyword designating a spatial reference, and may be followed by optional, colon-separated parameters. Non-standard spaces imply specific orientations and sampling grids. Important to note, the ``res-*`` modifier does not define the resolution used for the spatial normalization. To generate no BOLD outputs, use this option without specifying any spatial references. For further details, please check out https://fmriprep.readthedocs.io/en/25.2.8/spaces.html",
+            "optional": true,
+            "list": true,
+            "min-list-entries": 0,
+            "command-line-flag": "--output-spaces",
+            "name": "output_spaces"
+        },
+        {
+            "id": "longitudinal",
+            "type": "String",
+            "value-key": "[LONGITUDINAL]",
+            "description": "Deprecated - use `--subject-anatomical-reference unbiased` instead",
+            "optional": true,
+            "command-line-flag": "--longitudinal",
+            "name": "longitudinal"
+        },
+        {
+            "id": "bold2anat_init",
+            "type": "String",
+            "value-key": "[BOLD2ANAT_INIT]",
+            "description": "Method of initial BOLD to anatomical coregistration. If `auto`, a T2w image is used if available, otherwise the T1w image. `t1w` forces use of the T1w, `t2w` forces use of the T2w, and `header` uses the BOLD header information without an initial registration. (Default: \"auto\")",
+            "optional": true,
+            "command-line-flag": "--bold2anat-init",
+            "value-choices": [
+                "auto",
+                "t1w",
+                "t2w",
+                "header"
+            ],
+            "name": "bold2anat_init"
+        },
+        {
+            "id": "bold2anat_dof",
+            "type": "String",
+            "value-key": "[BOLD2ANAT_DOF]",
+            "description": "Degrees of freedom when registering BOLD to anatomical images. 6 degrees (rotation and translation) are used by default. (Default: \"6\")",
+            "optional": true,
+            "command-line-flag": "--bold2anat-dof",
+            "value-choices": [
+                "6",
+                "9",
+                "12"
+            ],
+            "name": "bold2anat_dof"
+        },
+        {
+            "id": "force_bbr",
+            "type": "String",
+            "value-key": "[FORCE_BBR]",
+            "description": "Deprecated - use `--force bbr` instead.",
+            "optional": true,
+            "command-line-flag": "--force-bbr",
+            "name": "force_bbr"
+        },
+        {
+            "id": "force_no_bbr",
+            "type": "String",
+            "value-key": "[FORCE_NO_BBR]",
+            "description": "Deprecated - use `--force no-bbr` instead.",
+            "optional": true,
+            "command-line-flag": "--force-no-bbr",
+            "name": "force_no_bbr"
+        },
+        {
+            "id": "slice_time_ref",
+            "type": "Number",
+            "value-key": "[SLICE_TIME_REF]",
+            "description": "The time of the reference slice to correct BOLD values to, as a fraction acquisition time. 0 indicates the start, 0.5 the midpoint, and 1 the end of acquisition. The alias `start` corresponds to 0, and `middle` to 0.5. The default value is 0.5. (Default: 0.5)",
+            "optional": true,
+            "command-line-flag": "--slice-time-ref",
+            "name": "slice_time_ref"
+        },
+        {
+            "id": "dummy_scans",
+            "type": "Number",
+            "value-key": "[DUMMY_SCANS]",
+            "description": "Number of nonsteady-state volumes. Overrides automatic detection.",
+            "optional": true,
+            "command-line-flag": "--dummy-scans",
+            "integer": true,
+            "name": "dummy_scans"
+        },
+        {
+            "id": "fallback_total_readout_time",
+            "type": "String",
+            "value-key": "[FALLBACK_TOTAL_READOUT_TIME]",
+            "description": "Fallback value for Total Readout Time (TRT) calculation. May be a number or \"estimated\".",
+            "optional": true,
+            "command-line-flag": "--fallback-total-readout-time",
+            "name": "fallback_total_readout_time"
+        },
+        {
+            "id": "random_seed",
+            "type": "Number",
+            "value-key": "[RANDOM_SEED]",
+            "description": "Initialize the random seed for the workflow",
+            "optional": true,
+            "command-line-flag": "--random-seed",
+            "integer": true,
+            "name": "random_seed"
+        },
+        {
+            "id": "me_t2s_fit_method",
+            "type": "String",
+            "value-key": "[ME_T2S_FIT_METHOD]",
+            "description": "The method by which to estimate T2* and S0 for multi-echo data. 'curvefit' uses nonlinear regression. It is more memory intensive, but also may be more accurate, than 'loglin'. 'loglin' uses log-linear regression. It is faster and less memory intensive, but may be less accurate. (Default: \"curvefit\")",
+            "optional": true,
+            "command-line-flag": "--me-t2s-fit-method",
+            "value-choices": [
+                "curvefit",
+                "loglin"
+            ],
+            "name": "me_t2s_fit_method"
+        },
+        {
+            "id": "output_layout",
+            "type": "String",
+            "value-key": "[OUTPUT_LAYOUT]",
+            "description": "Organization of outputs. \"bids\" (default) places fMRIPrep derivatives directly in the output directory, and defaults to placing FreeSurfer derivatives in <output-dir>/sourcedata/freesurfer. \"legacy\" creates derivative datasets as subdirectories of outputs. (Default: \"bids\")",
+            "optional": true,
+            "command-line-flag": "--output-layout",
+            "value-choices": [
+                "bids",
+                "legacy"
+            ],
+            "name": "output_layout"
+        },
+        {
+            "id": "me_output_echos",
+            "type": "Flag",
+            "value-key": "[ME_OUTPUT_ECHOS]",
+            "description": "Output individual echo time series with slice, motion and susceptibility correction. Useful for further Tedana processing post-fMRIPrep.",
+            "optional": true,
+            "command-line-flag": "--me-output-echos",
+            "name": "me_output_echos"
+        },
+        {
+            "id": "aggregate_session_reports",
+            "type": "Number",
+            "value-key": "[AGGREGATE_SESSION_REPORTS]",
+            "description": "Maximum number of sessions aggregated in one subject's visual report. If exceeded, visual reports are split by session. (Default: 4)",
+            "optional": true,
+            "command-line-flag": "--aggregate-session-reports",
+            "integer": true,
+            "name": "aggregate_session_reports"
+        },
+        {
+            "id": "medial_surface_nan",
+            "type": "Flag",
+            "value-key": "[MEDIAL_SURFACE_NAN]",
+            "description": "Replace medial wall values with NaNs on functional GIFTI files. Only performed for GIFTI files mapped to a freesurfer subject (fsaverage or fsnative).",
+            "optional": true,
+            "command-line-flag": "--medial-surface-nan",
+            "name": "medial_surface_nan"
+        },
+        {
+            "id": "project_goodvoxels",
+            "type": "Flag",
+            "value-key": "[PROJECT_GOODVOXELS]",
+            "description": "Exclude voxels whose timeseries have locally high coefficient of variation from surface resampling. Only performed for GIFTI files mapped to a freesurfer subject (fsaverage or fsnative).",
+            "optional": true,
+            "command-line-flag": "--project-goodvoxels",
+            "name": "project_goodvoxels"
+        },
+        {
+            "id": "md_only_boilerplate",
+            "type": "Flag",
+            "value-key": "[MD_ONLY_BOILERPLATE]",
+            "description": "Skip generation of HTML and LaTeX formatted citation with pandoc",
+            "optional": true,
+            "command-line-flag": "--md-only-boilerplate",
+            "name": "md_only_boilerplate"
+        },
+        {
+            "id": "cifti_output",
+            "type": {
+                "command-line": "--cifti-output [CIFTI_OUTPUT]",
+                "inputs": [
+                    {
+                        "id": "cifti_output",
+                        "type": "String",
+                        "value-key": "[CIFTI_OUTPUT]",
+                        "optional": true,
+                        "value-choices": [
+                            "91k",
+                            "170k"
+                        ],
+                        "name": "cifti_output"
+                    }
+                ],
+                "id": "cifti_output",
+                "name": "cifti_output"
+            },
+            "value-key": "[CIFTI_OUTPUT]",
+            "description": "Output preprocessed BOLD as a CIFTI dense timeseries. Optionally, the number of grayordinate can be specified (default is 91k, which equates to 2mm resolution) (Default: false)",
+            "optional": true,
+            "name": "cifti_output"
+        },
+        {
+            "id": "msm",
+            "type": "String",
+            "value-key": "[MSM]",
+            "description": "Enable or disable Multimodal Surface Matching surface registration.",
+            "optional": true,
+            "value-choices": [
+                "--msm",
+                "--no-msm"
+            ],
+            "name": "msm"
+        },
+        {
+            "id": "return_all_components",
+            "type": "Flag",
+            "value-key": "[RETURN_ALL_COMPONENTS]",
+            "description": "Include all components estimated in CompCor decomposition in the confounds file instead of only the components sufficient to explain 50 percent of BOLD variance in each CompCor mask",
+            "optional": true,
+            "command-line-flag": "--return-all-components",
+            "name": "return_all_components"
+        },
+        {
+            "id": "fd_spike_threshold",
+            "type": "Number",
+            "value-key": "[FD_SPIKE_THRESHOLD]",
+            "description": "Threshold for flagging a frame as an outlier on the basis of framewise displacement (Default: 0.5)",
+            "optional": true,
+            "command-line-flag": "--fd-spike-threshold",
+            "name": "fd_spike_threshold"
+        },
+        {
+            "id": "dvars_spike_threshold",
+            "type": "Number",
+            "value-key": "[DVARS_SPIKE_THRESHOLD]",
+            "description": "Threshold for flagging a frame as an outlier on the basis of standardised DVARS (Default: 1.5)",
+            "optional": true,
+            "command-line-flag": "--dvars-spike-threshold",
+            "name": "dvars_spike_threshold"
+        },
+        {
+            "id": "skull_strip_template",
+            "type": "String",
+            "value-key": "[SKULL_STRIP_TEMPLATE]",
+            "description": "Select a template for skull-stripping with antsBrainExtraction (OASIS30ANTs, by default) (Default: \"OASIS30ANTs\")",
+            "optional": true,
+            "command-line-flag": "--skull-strip-template",
+            "name": "skull_strip_template"
+        },
+        {
+            "id": "skull_strip_fixed_seed",
+            "type": "Flag",
+            "value-key": "[SKULL_STRIP_FIXED_SEED]",
+            "description": "Do not use a random seed for skull-stripping - will ensure run-to-run replicability when used with --omp-nthreads 1 and matching --random-seed <int>",
+            "optional": true,
+            "command-line-flag": "--skull-strip-fixed-seed",
+            "name": "skull_strip_fixed_seed"
+        },
+        {
+            "id": "skull_strip_t1w",
+            "type": "String",
+            "value-key": "[SKULL_STRIP_T1W]",
+            "description": "Perform T1-weighted skull stripping ('force' ensures skull stripping, 'skip' ignores skull stripping, and 'auto' applies brain extraction based on the outcome of a heuristic to check whether the brain is already masked). (Default: \"force\")",
+            "optional": true,
+            "command-line-flag": "--skull-strip-t1w",
+            "value-choices": [
+                "auto",
+                "skip",
+                "force"
+            ],
+            "name": "skull_strip_t1w"
+        },
+        {
+            "id": "fmap_bspline",
+            "type": "Flag",
+            "value-key": "[FMAP_BSPLINE]",
+            "description": "Fit a B-Spline field using least-squares (experimental)",
+            "optional": true,
+            "command-line-flag": "--fmap-bspline",
+            "name": "fmap_bspline"
+        },
+        {
+            "id": "fmap_no_demean",
+            "type": "Flag",
+            "value-key": "[FMAP_NO_DEMEAN]",
+            "description": "Do not remove median (within mask) from fieldmap",
+            "optional": true,
+            "command-line-flag": "--fmap-no-demean",
+            "name": "fmap_no_demean"
+        },
+        {
+            "id": "use_syn_sdc",
+            "type": {
+                "command-line": "--use-syn-sdc [USE_SYN_SDC]",
+                "inputs": [
+                    {
+                        "id": "use_syn_sdc",
+                        "type": "String",
+                        "value-key": "[USE_SYN_SDC]",
+                        "optional": true,
+                        "value-choices": [
+                            "warn",
+                            "error"
+                        ],
+                        "name": "use_syn_sdc"
+                    }
+                ],
+                "id": "use_syn_sdc",
+                "name": "use_syn_sdc"
+            },
+            "value-key": "[USE_SYN_SDC]",
+            "description": "Use fieldmap-less distortion correction based on anatomical image; if unable, error (default) or warn based on optional argument. (Default: false)",
+            "optional": true,
+            "name": "use_syn_sdc"
+        },
+        {
+            "id": "force_syn",
+            "type": "Flag",
+            "value-key": "[FORCE_SYN]",
+            "description": "Deprecated - use `--force syn-sdc` instead.",
+            "optional": true,
+            "command-line-flag": "--force-syn",
+            "name": "force_syn"
+        },
+        {
+            "id": "fs_license_file",
+            "type": "String",
+            "value-key": "[FS_LICENSE_FILE]",
+            "description": "Path to FreeSurfer license key file. Get it (for free) by registering at https://surfer.nmr.mgh.harvard.edu/registration.html",
+            "optional": true,
+            "command-line-flag": "--fs-license-file",
+            "name": "fs_license_file"
+        },
+        {
+            "id": "fs_subjects_dir",
+            "type": "File",
+            "value-key": "[FS_SUBJECTS_DIR]",
+            "description": "Path to existing FreeSurfer subjects directory to reuse. (default: OUTPUT_DIR/freesurfer)",
+            "optional": true,
+            "command-line-flag": "--fs-subjects-dir",
+            "name": "fs_subjects_dir"
+        },
+        {
+            "id": "submm_recon",
+            "type": "String",
+            "value-key": "[SUBMM_RECON]",
+            "description": "Enable or disable sub-millimeter (hi-res) reconstruction.",
+            "optional": true,
+            "value-choices": [
+                "--submm-recon",
+                "--no-submm-recon"
+            ],
+            "name": "submm_recon"
+        },
+        {
+            "id": "fs_no_reconall",
+            "type": "Flag",
+            "value-key": "[FS_NO_RECONALL]",
+            "description": "Disable FreeSurfer surface preprocessing.",
+            "optional": true,
+            "command-line-flag": "--fs-no-reconall",
+            "name": "fs_no_reconall"
+        },
+        {
+            "id": "fs_no_resume",
+            "type": "Flag",
+            "value-key": "[FS_NO_RESUME]",
+            "description": "EXPERT: Import pre-computed FreeSurfer reconstruction without resuming. The user is responsible for ensuring that all necessary files are present.",
+            "optional": true,
+            "command-line-flag": "--fs-no-resume",
+            "name": "fs_no_resume"
+        },
+        {
+            "id": "track_carbon",
+            "type": "Flag",
+            "value-key": "[TRACK_CARBON]",
+            "description": "Tracks power draws using CodeCarbon package",
+            "optional": true,
+            "command-line-flag": "--track-carbon",
+            "name": "track_carbon"
+        },
+        {
+            "id": "country_code",
+            "type": "String",
+            "value-key": "[COUNTRY_CODE]",
+            "description": "Country ISO code used by carbon trackers (Default: \"CAN\")",
+            "optional": true,
+            "command-line-flag": "--country-code",
+            "name": "country_code"
+        },
+        {
+            "id": "verbose",
+            "type": {
+                "name": "verbose_token",
+                "id": "verbose_token",
+                "command-line": "--verbose",
+                "inputs": []
+            },
+            "value-key": "[VERBOSE]",
+            "description": "Increases log verbosity for each occurrence, debug level is -vvv",
+            "optional": true,
+            "list": true,
+            "min-list-entries": 0,
+            "name": "verbose"
+        },
+        {
+            "id": "work_dir",
+            "type": "File",
+            "value-key": "[WORK_DIR]",
+            "description": "Path where intermediate results should be stored",
+            "optional": true,
+            "command-line-flag": "--work-dir",
+            "name": "work_dir"
+        },
+        {
+            "id": "clean_workdir",
+            "type": "Flag",
+            "value-key": "[CLEAN_WORKDIR]",
+            "description": "Clears working directory of contents. Use of this flag is not recommended when running concurrent processes of fMRIPrep.",
+            "optional": true,
+            "command-line-flag": "--clean-workdir",
+            "name": "clean_workdir"
+        },
+        {
+            "id": "resource_monitor",
+            "type": "Flag",
+            "value-key": "[RESOURCE_MONITOR]",
+            "description": "Enable Nipype's resource monitoring to keep track of memory and CPU usage",
+            "optional": true,
+            "command-line-flag": "--resource-monitor",
+            "name": "resource_monitor"
+        },
+        {
+            "id": "config_file",
+            "type": "String",
+            "value-key": "[CONFIG_FILE]",
+            "description": "Use pre-generated configuration file. Values in file will be overridden by command-line arguments.",
+            "optional": true,
+            "command-line-flag": "--config-file",
+            "name": "config_file"
+        },
+        {
+            "id": "write_graph",
+            "type": "Flag",
+            "value-key": "[WRITE_GRAPH]",
+            "description": "Write workflow graph.",
+            "optional": true,
+            "command-line-flag": "--write-graph",
+            "name": "write_graph"
+        },
+        {
+            "id": "stop_on_first_crash",
+            "type": "Flag",
+            "value-key": "[STOP_ON_FIRST_CRASH]",
+            "description": "Force stopping on first crash, even if a work directory was specified.",
+            "optional": true,
+            "command-line-flag": "--stop-on-first-crash",
+            "name": "stop_on_first_crash"
+        },
+        {
+            "id": "notrack",
+            "type": "Flag",
+            "value-key": "[NOTRACK]",
+            "description": "Opt-out of sending tracking information of this run to the FMRIPREP developers. This information helps to improve FMRIPREP and provides an indicator of real world usage crucial for obtaining funding.",
+            "optional": true,
+            "command-line-flag": "--notrack",
+            "name": "notrack"
+        },
+        {
+            "id": "debug",
+            "type": "String",
+            "value-key": "[DEBUG]",
+            "description": "Debug mode(s) to enable. 'all' is alias for all available modes.",
+            "optional": true,
+            "list": true,
+            "min-list-entries": 1,
+            "command-line-flag": "--debug",
+            "value-choices": [
+                "compcor",
+                "fieldmaps",
+                "pdb",
+                "all"
+            ],
+            "name": "debug"
+        }
+    ],
+    "container-image": {
+        "image": "nipreps/fmriprep:25.2.8",
+        "type": "docker"
+    }
+}

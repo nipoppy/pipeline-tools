@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "nipoppy-pipeline-tools"
 dynamic = ["version"]
-description = "Tools for Nipoppy pipeline config repos: validate, publish and pull pipeline bundles"
+description = "Tools for Nipoppy pipeline config repos: validate, publish and pull pipeline bundles, and draft new versions"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
@@ -13,6 +13,7 @@ dependencies = [
     "nipoppy>=0.4.8,<0.5.0",
     "click",
     "httpx",
+    "json5",
     "pydantic>=2",
     "pyyaml",
     "packaging",

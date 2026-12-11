@@ -503,6 +503,7 @@ source = { editable = "." }
 dependencies = [
     { name = "click" },
     { name = "httpx" },
+    { name = "json5" },
     { name = "nipoppy" },
     { name = "packaging" },
     { name = "pydantic" },
@@ -522,6 +523,7 @@ test = [
 requires-dist = [
     { name = "click" },
     { name = "httpx" },
+    { name = "json5" },
     { name = "nipoppy", specifier = ">=0.4.8,<0.5.0" },
     { name = "packaging" },
     { name = "pydantic", specifier = ">=2" },

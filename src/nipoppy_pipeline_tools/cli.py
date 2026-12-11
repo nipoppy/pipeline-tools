@@ -7,6 +7,9 @@ run (invalid input or an internal error).
 from __future__ import annotations
 
 import json
+import logging
+import os
+import sys
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -714,6 +717,190 @@ def e2e_inputs_command(
         output_path.write_text(text)
     else:
         click.echo(text, nl=False)
+
+
+def _setup_logging(level: str) -> None:
+    """Log to stderr, as GitHub Actions annotations when run there."""
+    from nipoppy_pipeline_tools.pipeline_updates.curate.logs import (
+        LOG_DATE_FORMAT,
+        LOG_FORMAT,
+        GitHubActionsFormatter,
+    )
+
+    logging.basicConfig(
+        level=level, format=LOG_FORMAT, datefmt=LOG_DATE_FORMAT, stream=sys.stderr
+    )
+    # Nipoppy's logger logs DEBUG messages regardless of the root level.
+    logging.getLogger("nipoppy").setLevel(level)
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        for handler in logging.getLogger().handlers:
+            handler.setFormatter(
+                GitHubActionsFormatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT)
+            )
+
+
+def _log_level_option(function):
+    return click.option(
+        "--log-level",
+        type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"]),
+        default="INFO",
+        help="Lowest level of the log messages printed.",
+    )(function)
+
+
+@main.command("detect-versions")
+@_repo_root_option("Repo root. pipeline_globs in setup.yml are relative to it.")
+@_config_dir_option("Directory with setup.yml and update_history.json.")
+@click.option(
+    "--pr-branch-prefix",
+    help="Prefix of the branches that pull requests for new versions are opened "
+    "from, e.g. bot/draft-. Versions with an open pull request from "
+    "<prefix><name>-<version> are left out.",
+)
+@click.option(
+    "--github-output",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Append the matrix as matrix=<JSON> to this file, e.g. $GITHUB_OUTPUT, "
+    "instead of printing it.",
+)
+@_log_level_option
+def detect_versions_command(
+    repo_root: Path,
+    config_dir: Path | None,
+    pr_branch_prefix: str | None,
+    github_output: Path | None,
+    log_level: str,
+) -> None:
+    """Find new versions of the pipelines with updates settings in setup.yml.
+
+    A new version is a GitHub release or tag (no pre-releases) newer than the
+    pipeline's latest version in update_history.json. Prints a JSON list with
+    one entry per new version, for a GitHub Actions job matrix. Needs the gh
+    command, logged in.
+
+    \b
+    Exit codes:
+      0  done, including when there is no new version
+      2  invalid settings, or gh failed
+    """
+    from nipoppy_pipeline_tools.pipeline_updates.detect import (
+        GitHubError,
+        detect_new_versions,
+    )
+    from nipoppy_pipeline_tools.schemas.update_history import (
+        UPDATE_HISTORY_FILENAME,
+        UpdateHistory,
+    )
+
+    _setup_logging(log_level)
+    config_dir, config, bundles = _load_repo(repo_root, config_dir)
+    try:
+        history = UpdateHistory.read(config_dir / UPDATE_HISTORY_FILENAME)
+        entries = detect_new_versions(
+            repo_root, config, history, bundles, pr_branch_prefix
+        )
+    except (ValueError, GitHubError) as error:
+        raise SetupError(str(error)) from None
+    matrix = json.dumps(entries)
+    if github_output:
+        with github_output.open("a") as file:
+            file.write(f"matrix={matrix}\n")
+    else:
+        click.echo(matrix)
+
+
+@main.command("draft-config")
+@click.argument("name")
+@click.argument("version")
+@click.option(
+    "--descriptor",
+    type=click.Path(dir_okay=False, exists=True, path_type=Path),
+    required=True,
+    help="Boutiques descriptor of VERSION, in schema 0.5 or 0.5+styx.",
+)
+@click.option(
+    "--pipeline-repo",
+    type=click.Path(file_okay=False, exists=True, path_type=Path),
+    required=True,
+    help="Git checkout of the pipeline's source code, with the tags of VERSION "
+    "and of the reference version.",
+)
+@_repo_root_option("Repo root. pipeline_globs in setup.yml are relative to it.")
+@_config_dir_option("Directory with policy.yml, setup.yml and update_history.json.")
+@click.option(
+    "--pr-description",
+    "pr_description_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write a Markdown pull request description to this path. It is written "
+    "once curation has started, even if it fails.",
+)
+@click.option(
+    "--max-retries",
+    type=click.IntRange(min=0),
+    default=3,
+    help="Times the LLM is asked again for a file that fails validation.",
+)
+@click.option(
+    "--substitutions-reference",
+    "substitutions_reference_path",
+    type=click.Path(dir_okay=False, exists=True, path_type=Path),
+    show_default="the reference that comes with pipeline-tools",
+    help="JSON file that describes Nipoppy's [[...]] substitutions.",
+)
+@_log_level_option
+def draft_config_command(
+    name: str,
+    version: str,
+    descriptor: Path,
+    pipeline_repo: Path,
+    repo_root: Path,
+    config_dir: Path | None,
+    pr_description_path: Path | None,
+    max_retries: int,
+    substitutions_reference_path: Path | None,
+    log_level: str,
+) -> None:
+    """Draft the config files of pipeline NAME at VERSION with an LLM.
+
+    Starts from config files that Nipoppy generates from the descriptor. The LLM
+    then curates them, following the files of the reference version (the latest
+    one in update_history.json) and the changes to the pipeline's source code.
+    The files are written next to the reference version, and VERSION is added
+    to update_history.json once curation has started.
+
+    The LLM is set with the LLM_API_KEY, LLM_MODEL and LLM_BASE_URL environment
+    variables, for an OpenAI-compatible chat completions API.
+
+    \b
+    Exit codes:
+      0  the curated files passed every check
+      1  curation failed, or the curated files still have issues
+      2  invalid input
+    """
+    from nipoppy_pipeline_tools.nipoppy_cli import NipoppyCLIError
+    from nipoppy_pipeline_tools.pipeline_updates.draft import draft_config
+
+    _setup_logging(log_level)
+    _require_parent(pr_description_path, "--pr-description")
+    try:
+        draft_config(
+            repo_root,
+            name,
+            version,
+            descriptor,
+            pipeline_repo,
+            config_dir=config_dir,
+            pr_description_path=pr_description_path,
+            max_retries=max_retries,
+            substitutions_reference_path=substitutions_reference_path,
+        )
+    except click.ClickException:
+        raise
+    except (FileNotFoundError, FileExistsError, NipoppyCLIError, GitError) as error:
+        raise SetupError(str(error)) from None
+    except Exception as error:
+        logging.getLogger(__name__).error(f"Drafting {name} {version} failed: {error}")
+        raise SystemExit(EXIT_BLOCKING) from None
 
 
 @main.command("render-report")

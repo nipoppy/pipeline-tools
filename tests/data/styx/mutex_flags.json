@@ -1,0 +1,28 @@
+{
+    "schema-version": "0.5+styx",
+    "name": "tool",
+    "description": "A test tool.",
+    "tool-version": "1.0.0",
+    "command-line": "tool [SUBMM_RECON] [HIRES_OR_HIRES]",
+    "inputs": [
+        {
+            "id": "submm_recon",
+            "type": "Flag",
+            "value-key": "[SUBMM_RECON]",
+            "optional": true,
+            "command-line-flag": "--submm-recon",
+            "name": "submm_recon"
+        },
+        {
+            "id": "hires_or_hires",
+            "type": "String",
+            "value-key": "[HIRES_OR_HIRES]",
+            "optional": true,
+            "value-choices": [
+                "--no-submm-recon",
+                "--no-submm-recon"
+            ],
+            "name": "hires_or_hires"
+        }
+    ]
+}

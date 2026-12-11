@@ -1,0 +1,20 @@
+{
+    "schema-version": "0.5+styx",
+    "name": "tool",
+    "description": "A test tool.",
+    "tool-version": "1.0.0",
+    "command-line": "tool [MSM]",
+    "inputs": [
+        {
+            "id": "msm",
+            "type": "String",
+            "value-key": "[MSM]",
+            "optional": true,
+            "value-choices": [
+                "--msm",
+                "--no-msm"
+            ],
+            "name": "msm"
+        }
+    ]
+}
