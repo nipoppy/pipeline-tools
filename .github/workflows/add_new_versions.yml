@@ -224,9 +224,10 @@ jobs:
           for (( minor = ${MAX_PYTHON#3.}; minor >= ${MIN_PYTHON#3.}; minor-- )); do
             python="3.$minor"
             rm -rf "$PIPELINE_VENV"
-            # --seed adds pip, which python-cli-to-boutiques needs
+            # --seed adds pip, which python-cli-to-boutiques needs. Without
+            # "./", uv reads the directory name as a package on PyPI.
             if ! { uv venv --seed --python "$python" "$PIPELINE_VENV" &&
-                   uv pip install --python "$PIPELINE_VENV" "$PIPELINE_REPO_DIR"; }; then
+                   uv pip install --python "$PIPELINE_VENV" "./$PIPELINE_REPO_DIR"; }; then
               echo "::warning::Installing $NAME $VERSION failed with Python $python; trying an older Python."
               continue
             fi
