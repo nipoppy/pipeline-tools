@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
-    "nipoppy>=0.4.8,<0.5.0",
+    "nipoppy>=0.4.9,<0.5.0",
     "click",
     "httpx",
     "json5",
