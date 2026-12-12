@@ -383,7 +383,7 @@ jobs:
           path: ${{ env.REPO_DIR }}
           token: ${{ steps.app-token.outputs.token || secrets.token }}
           branch: ${{ inputs.pr-branch-prefix }}${{ matrix.name }}-${{ matrix.version }}
-          title: Add ${{ matrix.name }} ${{ matrix.version }}
+          title: "[ENH] Add ${{ matrix.name }} ${{ matrix.version }}"
           commit-message: Add ${{ matrix.name }} ${{ matrix.version }} config files
           body-path: ${{ env.PR_DESCRIPTION }}
           draft: true
