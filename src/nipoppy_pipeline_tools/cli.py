@@ -27,6 +27,7 @@ from nipoppy_pipeline_tools.bundle import (
 )
 from nipoppy_pipeline_tools.checking import PublicationOptions, run_checks
 from nipoppy_pipeline_tools.config import CONFIG_DIRNAME, ChecksConfig, load_config
+from nipoppy_pipeline_tools.config_changes import ConfigChanges, config_changes
 from nipoppy_pipeline_tools.errors import (
     EXIT_BLOCKING,
     EXIT_OK,
@@ -75,6 +76,19 @@ def _changed_files(repo_root: Path, ref: str) -> list[str]:
     try:
         return changed_files(repo_root, ref)
     except (GitError, ValueError) as error:
+        raise SetupError(f"--changed-since {ref}: {error}") from None
+
+
+def _config_changes(
+    repo_root: Path, config_dir: Path, changed: list[str], ref: str
+) -> ConfigChanges:
+    """Return ``config_changes``, raising SetupError if git can't tell."""
+    config_path = path_in_repo(config_dir, repo_root)
+    if config_path is None:
+        return ConfigChanges()
+    try:
+        return config_changes(repo_root, config_path, changed, ref)
+    except GitError as error:
         raise SetupError(f"--changed-since {ref}: {error}") from None
 
 
@@ -225,9 +239,10 @@ def main() -> None:
     "--changed-since",
     metavar="REF",
     help="Only check pipelines with files changed since git ref REF, e.g. a pull "
-    "request's base branch. Uncommitted changes count. If a file in the config "
-    "directory changed, every pipeline is checked. If no pipeline changed, "
-    "nothing is checked and the exit code is 0.",
+    "request's base branch. Uncommitted changes count. A changed entry under "
+    "pipelines in setup.yml also selects the pipelines of that name; other "
+    "changes to setup.yml, and to policy.yml, select every pipeline. If no "
+    "pipeline changed, nothing is checked and the exit code is 0.",
 )
 @click.option(
     "--validated-report",
@@ -293,18 +308,18 @@ def check(
         raise SetupError("--reference needs exactly one pipeline.")
     if changed_since:
         changed = _changed_files(repo_root, changed_since)
-        config_path = path_in_repo(config_dir, repo_root)
-        if config_path is not None and any(is_under(f, config_path) for f in changed):
-            # policy.yml and setup.yml apply to every pipeline.
+        changes = _config_changes(repo_root, config_dir, changed, changed_since)
+        if changes.every_pipeline:
             click.echo(
-                f"{config_path} changed since {changed_since}; checking every "
+                f"{changes.every_pipeline} since {changed_since}; checking every "
                 "selected pipeline."
             )
         else:
             selected = [
                 b
                 for b in selected
-                if any(is_under(f, bundle_paths[b.path]) for f in changed)
+                if b.pipeline_name in changes.pipeline_names
+                or any(is_under(f, bundle_paths[b.path]) for f in changed)
             ]
         if not selected:
             click.echo(f"No pipelines changed since {changed_since}; nothing to check.")

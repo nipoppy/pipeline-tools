@@ -301,6 +301,55 @@ class TestChangedSince:
             "pipelines/processing/b-1.0.0",
         ]
 
+    def _commit_setup(self, repo, text, message):
+        (repo / ".nipoppy-pipeline-tools").mkdir(exist_ok=True)
+        (repo / ".nipoppy-pipeline-tools" / "setup.yml").write_text(text)
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", message)
+
+    def test_setup_entry_change_checks_that_pipeline(self, repo, tmp_path):
+        self._commit_setup(repo, "pipelines:\n  a: {}\n  b: {}\n", "add setup")
+        self._commit_setup(
+            repo,
+            "# comment\npipelines:\n  a: {}\n  b:\n    variables: {X: y}\n",
+            "change b",
+        )
+        report = tmp_path / "r.json"
+        result = check(repo, "--changed-since", "HEAD~1", "--report", report)
+        assert result.exit_code == 0, result.output
+        assert reported_paths(report) == ["pipelines/processing/b-1.0.0"]
+
+    @pytest.mark.parametrize(
+        ("path", "text"),
+        [
+            ("update_history.json", '{"a": ["1.0.0"]}\n'),
+            ("setup.yml", "communities: [3f2504e0-4f89-41d3-9a0c-0305e82c3301]\n"),
+            ("setup.yml", "# only a comment\n"),
+        ],
+    )
+    def test_config_change_for_no_pipeline(self, repo, tmp_path, path, text):
+        (repo / ".nipoppy-pipeline-tools").mkdir(exist_ok=True)
+        (repo / ".nipoppy-pipeline-tools" / path).write_text(text)
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "change config")
+        report = tmp_path / "r.json"
+        result = check(repo, "--changed-since", "HEAD~1", "--report", report)
+        assert result.exit_code == 0, result.output
+        assert reported_paths(report) == []
+
+    def test_policy_change_checks_every_pipeline(self, repo, tmp_path):
+        (repo / ".nipoppy-pipeline-tools").mkdir(exist_ok=True)
+        (repo / ".nipoppy-pipeline-tools" / "policy.yml").write_text(
+            "script_pipelines: [a]\n"
+        )
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "change policy")
+        report = tmp_path / "r.json"
+        result = check(repo, "--changed-since", "HEAD~1", "--report", report)
+        assert result.exit_code == 0, result.output
+        assert "policy.yml changed" in result.output
+        assert len(reported_paths(report)) == 2
+
     def test_no_changed_bundles_is_not_an_error(self, repo, tmp_path):
         (repo / "README.md").write_text("x")
         git(repo, "add", ".")
