@@ -119,6 +119,8 @@ class EndToEndExtras(TypedDict, total=False):
     image_digest: str  # digest of the image that actually ran
     steps: dict[str, StepRun]  # step name -> outcome
     untracked_outputs: list[str]
+    output_dir: str  # relative to the study, e.g. derivatives/mriqc/24.0.2/output
+    output_files: list[str]  # relative to output_dir
     # log path relative to the work directory -> its last lines, for each
     # simulation or run that failed
     log_excerpts: dict[str, str]

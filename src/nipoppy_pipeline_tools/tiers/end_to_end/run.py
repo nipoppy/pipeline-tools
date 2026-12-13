@@ -510,6 +510,15 @@ def read_status(study: Study, bundle: Bundle, step: str, setup: EndToEndSetup) -
     return ", ".join(statuses) if statuses else "no status recorded"
 
 
+def output_files(output_dir: Path) -> list[str]:
+    """Return the files and symlinks under ``output_dir``, relative to it, sorted."""
+    return sorted(
+        p.relative_to(output_dir).as_posix()
+        for p in output_dir.rglob("*")
+        if p.is_file() or p.is_symlink()
+    )
+
+
 def untracked_files(output_dir: Path, tracked_paths: list[str]) -> list[str]:
     """Return files under ``output_dir`` not covered by ``tracked_paths``.
 

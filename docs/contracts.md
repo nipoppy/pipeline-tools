@@ -222,6 +222,7 @@ The tier fetches the image (`image docker://<repo>@sha256:<digest>`) and the dat
 - **`end-to-end/log-placeholders`:** no `[[NAME]]` (identifier between double brackets) in any log under the pipeline's log directory. Nipoppy runs with a very wide console so that lines aren't wrapped, and without its "Unable to replace" warning, which quotes the whole config before substitution (`PYTHONWARNINGS`); a placeholder left in a command still shows in the logs.
 - **`end-to-end/runtime`** (warning): each step's runtime against `TIME` (Slurm syntax) of that step's `HPC_CONFIG_FILE`, since an HPC job is one step. Skipped if no step has one.
 - **`end-to-end/outputs`** (info): files in the pipeline's output directory that no tracker path (templated for the participant and session) covers; listed in `untracked_outputs`.
+- **Output files:** after the real run, `output_dir` is the pipeline's output directory relative to the study (`derivatives/<name>/<version>/output`), and `output_files` lists every file and symlink in it, relative to it. The Markdown summary shows them as a collapsed tree, cut at 300 lines.
 
 `StepRun` has `exit_code`, `runtime_seconds`, `peak_memory_mb`, `log_path`, `timed_out` and `invocation_overrides`.
 

@@ -331,6 +331,8 @@ class TestPassingRun:
             (tmp_path / "work" / step["log_path"]).read_text().startswith("nipoppy log")
         )
         assert extras["untracked_outputs"] == ["sub-01/ses-01/extra.txt"]
+        assert extras["output_dir"] == "derivatives/tool/1.0.0/output"
+        assert "sub-01/ses-01/extra.txt" in extras["output_files"]
 
     def test_untracked_outputs_is_info(self, tmp_path, repo, fake_root):
         result = run(tmp_path, repo)

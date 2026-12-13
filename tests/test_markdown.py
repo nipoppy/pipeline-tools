@@ -7,6 +7,7 @@ import pytest
 from click.testing import CliRunner
 from helpers import git
 
+from nipoppy_pipeline_tools import markdown
 from nipoppy_pipeline_tools.cli import main
 from nipoppy_pipeline_tools.findings import (
     Finding,
@@ -277,6 +278,39 @@ class TestRenderMarkdown:
         text = make_report([bundle]).to_markdown()
         assert "<summary>End of <code>logs/default.log</code></summary>" in text
         assert "```\nKeyError: 'TR'\n```" in text
+
+    def test_output_files_are_a_tree(self):
+        files = [
+            "sub-01/anat/b.nii.gz",
+            "dataset_description.json",
+            "sub-01/anat/a.json",
+        ]
+        bundle = make_bundle_report(
+            BUNDLE,
+            **{
+                "end-to-end": tier_result(
+                    Tier.END_TO_END,
+                    TierStatus.PASSED,
+                    extras={
+                        "output_dir": "derivatives/tool/1.0.0/output",
+                        "output_files": files,
+                    },
+                )
+            },
+        )
+        text = make_report([bundle]).to_markdown()
+        assert (
+            "<summary>Output files (3) in "
+            "<code>derivatives/tool/1.0.0/output</code></summary>"
+        ) in text
+        tree = "dataset_description.json\nsub-01/\n  anat/\n    a.json\n    b.nii.gz\n"
+        assert tree in text
+
+    def test_output_tree_is_cut(self, monkeypatch):
+        monkeypatch.setattr(markdown, "MAX_TREE_LINES", 2)
+        extras = {"output_files": ["a", "b", "c", "d"]}
+        assert markdown._output_files_part(extras).count("\n") < 12
+        assert "2 more line(s)" in markdown._output_files_part(extras)
 
     def test_small_limit_cuts_hard(self):
         bundle = make_bundle_report(
