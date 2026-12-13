@@ -144,9 +144,10 @@ class Publisher:
         click.echo("The upload is permanent and publishes immediately.")
         if not self.yes and not click.confirm("Upload now?"):
             return Outcome.DECLINED
-        result = upload_pipeline(
-            bundle.path, self.token_file, zenodo_id, self.community
+        community = self.community or self.config.setup.nipoppy_community_for(
+            bundle.pipeline_name, bundle.pipeline_version
         )
+        result = upload_pipeline(bundle.path, self.token_file, zenodo_id, community)
         if not result.succeeded:
             return Outcome.UPLOAD_FAILED
         if zenodo_id and self.update_ids_path is not None:

@@ -55,7 +55,7 @@ from nipoppy_pipeline_tools.sync import (
     pull_from_mirror,
 )
 from nipoppy_pipeline_tools.tiers.base import CheckContext
-from nipoppy_pipeline_tools.zenodo import request_inclusion
+from nipoppy_pipeline_tools.zenodo import NIPOPPY_COMMUNITY_ID, request_inclusion
 
 TIER_NAMES = ", ".join(t.value for t in TIER_ORDER)
 
@@ -644,7 +644,8 @@ def request_inclusion_command(
     """Ask Zenodo communities to include a published record.
 
     PIPELINE is a pipeline directory with an entry in zenodo_ids.json; its
-    record and communities in setup.yml are used. RECORD_ID is any Zenodo
+    record and communities in setup.yml are used, and the Nipoppy community if
+    the pipeline has nipoppy_community. RECORD_ID is any Zenodo
     record id, asked with the repo-wide communities in setup.yml. --community
     replaces the communities from setup.yml. A community that already includes
     the record, or already has a request for it, is skipped.
@@ -673,6 +674,10 @@ def request_inclusion_command(
         communities = config.setup.communities_for(
             bundle.pipeline_name, bundle.pipeline_version
         )
+        if config.setup.nipoppy_community_for(
+            bundle.pipeline_name, bundle.pipeline_version
+        ):
+            communities = [*communities, NIPOPPY_COMMUNITY_ID]
     communities = list(community_ids) or communities
     if not communities:
         raise SetupError("Give --community, or list communities in setup.yml.")

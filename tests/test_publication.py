@@ -759,6 +759,22 @@ class TestCommunities:
         assert publish("--yes").exit_code == 0
         assert inclusions == [("77", [COMMUNITY, nipoppy])]
 
+    @pytest.mark.parametrize("zenodo_id", [None, "8"])
+    def test_nipoppy_community_setting(self, publish, inclusions, repo, zenodo_id):
+        (repo / ".nipoppy-pipeline-tools" / "setup.yml").write_text(
+            "pipelines:\n  tool:\n    nipoppy_community: true\n"
+        )
+        git(repo, "commit", "-am", "nipoppy community")
+        args = ["--zenodo-id", zenodo_id] if zenodo_id else []
+        assert publish("--yes", *args).exit_code == 0
+        # Nipoppy asks, for new records and new versions alike.
+        assert FakeUpload.calls[-1]["community"] is True
+        assert inclusions == []
+
+    def test_nipoppy_community_is_off_by_default(self, publish, inclusions):
+        assert publish("--yes").exit_code == 0
+        assert FakeUpload.calls[-1]["community"] is False
+
     def test_new_version_isnt_requested(self, publish, inclusions):
         assert publish("--yes", "--zenodo-id", "8").exit_code == 0
         assert inclusions == []
@@ -826,6 +842,16 @@ class TestRequestInclusionCommand:
         result = run(str(repo / TOOL_PATH))
         assert result.exit_code == 0, result.output
         assert inclusions == [("5", [COMMUNITY])]
+
+    def test_pipeline_with_nipoppy_community(self, run, inclusions, repo):
+        (repo / ".nipoppy-pipeline-tools" / "setup.yml").write_text(
+            f"communities: ['{COMMUNITY}']\n"
+            "pipelines:\n  tool:\n    nipoppy_community: true\n"
+        )
+        write_ids(repo, record_id="5")
+        result = run(str(repo / TOOL_PATH))
+        assert result.exit_code == 0, result.output
+        assert inclusions == [("5", [COMMUNITY, zenodo.NIPOPPY_COMMUNITY_ID])]
 
     def test_pipeline_without_record(self, run, inclusions, repo):
         result = run(str(repo / TOOL_PATH))

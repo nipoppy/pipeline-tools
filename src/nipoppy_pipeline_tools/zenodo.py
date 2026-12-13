@@ -13,10 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from nipoppy.env import ZENODO_COMMUNITY_ID
 from nipoppy.zenodo_api import ZenodoAPI, ZenodoAPIError
 
 NIPOPPY_KEYWORD = "Nipoppy"
 NIPOPPY_COMMUNITY = "nipoppy"
+NIPOPPY_COMMUNITY_ID = ZENODO_COMMUNITY_ID
 
 COMMUNITY_ID = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
