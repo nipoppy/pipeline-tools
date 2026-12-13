@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 # GitHub rejects comments over 65,536 characters; stay below with some margin.
 MAX_CHARS = 60_000
 MAX_TABLE_ROWS = 100
+# Above this many pipelines, the table and summaries leave out those that
+# passed with no warnings.
+FULL_TABLE_MAX_ROWS = 10
 MAX_MESSAGE_CHARS = 500
 MAX_CELL_CHARS = 120
 # Space kept for truncation notes.
@@ -56,7 +59,10 @@ def render_markdown(
     details); each one gets what the earlier ones left, and is cut with a note
     when it doesn't fit.
     """
-    head = _heading(report, title, missing, link, show_tiers) + _table(report, missing)
+    shown = _shown_pipelines(report, missing)
+    head = _heading(report, title, missing, link, show_tiers) + _table(
+        report, shown, missing
+    )
     remaining = max_chars - len(head) - _RESERVE
     parts = [head]
     sections = (
@@ -68,7 +74,7 @@ def render_markdown(
             "Warnings",
             [_finding_line(b, f) for b, f in _findings(report, blocking=False)],
         ),
-        ("Report summary", _pipeline_summaries(report)),
+        ("Report summary", _pipeline_summaries(shown)),
     )
     for title, items in sections:
         if not items:
@@ -126,9 +132,32 @@ def _heading(
     return "\n".join(lines) + "\n"
 
 
-def _table(report: Report, missing: Sequence[str] = ()) -> str:
+def _shown_pipelines(report: Report, missing: Sequence[str]) -> list[PipelineReport]:
+    """Return the pipelines to show: all of them, unless there are many.
+
+    Above FULL_TABLE_MAX_ROWS, only pipelines with failures or warnings.
+    """
+    if len(report.pipelines) + len(missing) <= FULL_TABLE_MAX_ROWS:
+        return list(report.pipelines)
+    noted = {
+        id(bundle)
+        for bundle, finding in report.all_findings()
+        if finding.blocking or finding.is_warning
+    }
+    return [b for b in report.pipelines if b.blocking or id(b) in noted]
+
+
+def _table(
+    report: Report, shown: Sequence[PipelineReport], missing: Sequence[str] = ()
+) -> str:
     if not report.pipelines and not missing:
         return "No pipelines were checked.\n"
+    hidden = len(report.pipelines) - len(shown)
+    hidden_note = (
+        f"{hidden} other pipelines passed with no warnings.\n" if hidden else ""
+    )
+    if not shown and not missing:
+        return hidden_note
     tiers = (
         [
             t.value
@@ -140,10 +169,10 @@ def _table(report: Report, missing: Sequence[str] = ()) -> str:
     )
     rows = ["| Bundle | " + " | ".join(tiers) + " |"]
     rows.append("| --- |" + " --- |" * len(tiers))
-    for bundle in report.pipelines[:MAX_TABLE_ROWS]:
+    for bundle in shown[:MAX_TABLE_ROWS]:
         cells = [_status(bundle.tiers.get(t)) for t in tiers]
         rows.append(f"| `{_cell(bundle.path)}` | " + " | ".join(cells) + " |")
-    for path in missing[: max(0, MAX_TABLE_ROWS - len(report.pipelines))]:
+    for path in missing[: max(0, MAX_TABLE_ROWS - len(shown))]:
         cells = [f"{_STATUS_LABELS[TierStatus.FAILED]}: no report"] * len(tiers)
         rows.append(f"| `{_cell(path)}` | " + " | ".join(cells) + " |")
     text = "\n".join(rows) + "\n"
@@ -152,9 +181,11 @@ def _table(report: Report, missing: Sequence[str] = ()) -> str:
             "\nNo report means the job failed, timed out or was cancelled before "
             "writing one. See the job's log.\n"
         )
-    omitted = len(report.pipelines) + len(missing) - MAX_TABLE_ROWS
+    omitted = len(shown) + len(missing) - MAX_TABLE_ROWS
     if omitted > 0:
         text += f"\n{omitted} more pipelines are not shown. See the JSON report.\n"
+    if hidden_note:
+        text += "\n" + hidden_note
     return text
 
 
@@ -192,10 +223,10 @@ def _finding_line(bundle: PipelineReport, finding: Finding) -> str:
     return line
 
 
-def _pipeline_summaries(report: Report) -> list[str]:
+def _pipeline_summaries(pipelines: Sequence[PipelineReport]) -> list[str]:
     """Return one block per pipeline with tier outputs, under its own heading."""
     blocks = []
-    for bundle in report.pipelines:
+    for bundle in pipelines:
         parts = []
         for result in bundle.tiers.values():
             diff = result.extras.get("command_diff")

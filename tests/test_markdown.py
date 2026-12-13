@@ -218,6 +218,50 @@ class TestRenderMarkdown:
         assert "more not shown" in text
         assert "### Failures" in text
 
+    def test_many_pipelines_show_only_those_with_findings(self):
+        bundles = [
+            make_bundle_report(
+                f"pipelines/processing/tool-{i}",
+                static=tier_result(Tier.STATIC, TierStatus.PASSED),
+            )
+            for i in range(12)
+        ]
+        bundles[3].tiers["static"] = tier_result(
+            Tier.STATIC, TierStatus.FAILED, [finding()]
+        )
+        bundles[7].tiers["static"] = tier_result(
+            Tier.STATIC, TierStatus.PASSED, [finding(blocking=False)]
+        )
+        text = make_report(bundles).to_markdown()
+        assert "`pipelines/processing/tool-3`" in text
+        assert "`pipelines/processing/tool-7`" in text
+        assert "`pipelines/processing/tool-0`" not in text
+        assert "10 other pipelines passed with no warnings." in text
+
+    def test_many_passed_pipelines_have_no_table(self):
+        bundles = [
+            make_bundle_report(
+                f"pipelines/processing/tool-{i}",
+                static=tier_result(Tier.STATIC, TierStatus.PASSED),
+            )
+            for i in range(12)
+        ]
+        text = make_report(bundles).to_markdown()
+        assert "| Bundle |" not in text
+        assert "12 other pipelines passed with no warnings." in text
+
+    def test_few_pipelines_are_all_shown(self):
+        bundles = [
+            make_bundle_report(
+                f"pipelines/processing/tool-{i}",
+                static=tier_result(Tier.STATIC, TierStatus.PASSED),
+            )
+            for i in range(3)
+        ]
+        text = make_report(bundles).to_markdown()
+        assert all(f"`pipelines/processing/tool-{i}`" in text for i in range(3))
+        assert "other pipelines passed" not in text
+
     def test_small_limit_cuts_hard(self):
         bundle = make_bundle_report(
             static=tier_result(Tier.STATIC, TierStatus.FAILED, [finding()])
