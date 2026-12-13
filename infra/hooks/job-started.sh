@@ -2,8 +2,8 @@
 # ACTIONS_RUNNER_HOOK_JOB_STARTED: runs as the runner user before each job.
 # A non-zero exit fails the job before any step runs.
 #
-# 1. Refuses pull requests from forks (e2e.yml checks this too), and workflows
-#    not in ALLOWED_WORKFLOWS.
+# 1. Refuses pull requests from forks, unless the repo is in ALLOWED_FORK_PR_REPOS
+#    (e2e.yml checks this too), and workflows not in ALLOWED_WORKFLOWS.
 # 2. Deletes earlier jobs' workspaces and the runner user's home contents.
 # 3. Kills leftover job-user processes and deletes job directories, if no other
 #    runner's job holds the end-to-end lock (see take_cleanup_lock).
@@ -16,7 +16,12 @@ log "job started: ${GITHUB_REPOSITORY:-?} (${GITHUB_EVENT_NAME:-?}) run ${GITHUB
 if [[ -n ${GITHUB_EVENT_PATH:-} && -r $GITHUB_EVENT_PATH ]]; then
     head_repo=$(jq -r '.pull_request.head.repo.full_name // empty' "$GITHUB_EVENT_PATH")
     if [[ -n $head_repo && $head_repo != "${GITHUB_REPOSITORY:-}" ]]; then
-        die "refusing a pull request from a fork ($head_repo)" 1
+        fork_allowed=false
+        for repo in $ALLOWED_FORK_PR_REPOS; do
+            if [[ ${GITHUB_REPOSITORY:-} == "$repo" ]]; then fork_allowed=true; fi
+        done
+        $fork_allowed ||
+            die "refusing a pull request from a fork ($head_repo): ${GITHUB_REPOSITORY:-?} isn't in ALLOWED_FORK_PR_REPOS in /etc/pipeline-tools/host.conf" 1
     fi
 fi
 

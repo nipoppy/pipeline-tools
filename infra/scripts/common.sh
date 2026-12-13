@@ -21,6 +21,7 @@ MIN_FREE_GB=25
 JOB_MEMORY_RESERVE_GB=4
 TEMPLATEFLOW_PREFETCH="all"
 ALLOWED_WORKFLOWS=""
+ALLOWED_FORK_PR_REPOS=""
 E2E_BACKEND=local                         # local: run on this host; slurm: on a cluster
 SLURM_HOST=""                             # the cluster's robot node
 SLURM_USER=""                             # the cluster account

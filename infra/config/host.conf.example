@@ -29,6 +29,11 @@ LOG_MAX_MB=20
 # is refused.
 ALLOWED_WORKFLOWS=""
 
+# Repos whose pull requests from forks the runners accept, separated by spaces,
+# e.g. "my-org/my-repo". The caller must also pass allow-forks to e2e.yml. Empty:
+# pull requests from forks are refused.
+ALLOWED_FORK_PR_REPOS=""
+
 # uv release to install, e.g. 0.9.5. Empty: the latest release.
 UV_VERSION=""
 

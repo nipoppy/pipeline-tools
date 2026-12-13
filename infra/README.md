@@ -60,7 +60,7 @@ What remains:
 - Every job shares the host kernel.
 - Leftover processes of a hard-killed job live until the next job, hook or nightly prune kills them.
 
-The trusted code on the runner is restricted twice. The runner group allows only the pinned `e2e.yml` and `runner-heartbeat.yml` (below), where GitHub allows it. The job hook refuses jobs from workflows not in `ALLOWED_WORKFLOWS` in `/etc/pipeline-tools/host.conf`. Fork PRs are refused three times: in `e2e.yml`, in the hook, and by GitHub's fork settings.
+The trusted code on the runner is restricted twice. The runner group allows only the pinned `e2e.yml` and `runner-heartbeat.yml` (below), where GitHub allows it. The job hook refuses jobs from workflows not in `ALLOWED_WORKFLOWS` in `/etc/pipeline-tools/host.conf`. Fork PRs are refused twice, in `e2e.yml` and in the hook, unless the caller passes `allow-forks` and the repo is in `ALLOWED_FORK_PR_REPOS` in `host.conf`. Allow them only for a caller that runs a commit after a maintainer has reviewed it, e.g. on a label that only maintainers can add and that the run removes. The pipelines then run the fork's code on the runner.
 
 ## Provisioning
 
