@@ -27,6 +27,7 @@ MAX_TABLE_ROWS = 100
 FULL_TABLE_MAX_ROWS = 10
 MAX_MESSAGE_CHARS = 500
 MAX_CELL_CHARS = 120
+MAX_TREE_LINES = 300
 # Space kept for truncation notes.
 _RESERVE = 1_000
 # A dataset as the end-to-end tier records it, e.g. openneuro:ds000114@1.0.2.
@@ -234,6 +235,8 @@ def _pipeline_summaries(pipelines: Sequence[PipelineReport]) -> list[str]:
                 parts.append(_diff_part(diff, result.extras.get("reference_path")))
             if result.extras.get("steps"):
                 parts.append(_steps_part(result.extras))
+            if result.extras.get("output_files"):
+                parts.append(_output_files_part(result.extras))
             parts.extend(
                 _details_block(f"End of <code>{_inline(path)}</code>", _fence(text))
                 for path, text in result.extras.get("log_excerpts", {}).items()
@@ -266,6 +269,35 @@ def _steps_part(extras: dict[str, Any]) -> str:
         cells = [_number(run.get(k)) for k in keys]
         lines.append(f"| `{_cell(step)}` | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
+
+
+def _output_files_part(extras: dict[str, Any]) -> str:
+    """Return a collapsed tree of ``extras["output_files"]``."""
+    files = extras["output_files"]
+    lines = _tree(files)
+    if len(lines) > MAX_TREE_LINES:
+        more = len(lines) - MAX_TREE_LINES
+        lines = lines[:MAX_TREE_LINES]
+        lines.append(f"... {more} more line(s); see output_files in the JSON report")
+    summary = f"Output files ({len(files)})"
+    if extras.get("output_dir"):
+        summary += f" in <code>{_inline(extras['output_dir'])}</code>"
+    return _details_block(summary, _fence("\n".join(lines)))
+
+
+def _tree(paths: list[str]) -> list[str]:
+    """Return ``paths`` as an indented tree, with each directory once."""
+    lines: list[str] = []
+    previous: list[str] = []
+    for path in sorted(paths, key=lambda p: p.split("/")):
+        *dirs, name = path.split("/")
+        same = 0
+        while same < min(len(dirs), len(previous)) and dirs[same] == previous[same]:
+            same += 1
+        lines += [f"{'  ' * depth}{dirs[depth]}/" for depth in range(same, len(dirs))]
+        lines.append("  " * len(dirs) + name)
+        previous = dirs
+    return lines
 
 
 def _dataset_link(dataset: str, text: str) -> str:

@@ -356,6 +356,11 @@ def _execute(
             timed_out=result.timed_out,
             invocation_overrides=overrides,
         )
+    if study.output_dir.is_dir():
+        execution.extras["output_dir"] = study.output_dir.relative_to(
+            study.root
+        ).as_posix()
+        execution.extras["output_files"] = run.output_files(study.output_dir)
 
     for step in names:
         if study.steps[step].tracker_paths is None:
