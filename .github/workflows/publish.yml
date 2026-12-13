@@ -1,5 +1,6 @@
-# Reusable workflow: publish new versions of the existing Zenodo records whose
-# pipelines a push to the default branch changed.
+# Reusable workflow: publish to Zenodo the pipelines that a push to the default
+# branch changed, as new versions of their existing records, or the pipelines
+# given in `pipelines`.
 #
 #   on:
 #     push:
@@ -11,19 +12,21 @@
 #         zenodo-token: ${{ secrets.ZENODO_TOKEN }}
 #
 # Store the token in the environment named by `environment`, restricted to the
-# default branch. Uploads are permanent. Pipelines without an entry in
-# zenodo_ids.json are skipped; publish them locally.
+# default branch. Uploads are permanent. On push, pipelines without an entry in
+# zenodo_ids.json are skipped. With `pipelines`, each one is published as a new
+# version of its record in zenodo_ids.json, or else as a new record; the pull
+# workflow later adds new records to zenodo_ids.json.
 name: publish
 
 on:
   workflow_call:
     inputs:
-      pipeline:
-        description: "Pipeline directory relative to the repo root. Default: every pipeline changed by the push that has an entry in zenodo_ids.json."
+      pipelines:
+        description: "Pipeline directories relative to the repo root, separated by spaces or newlines. Default: every pipeline changed by the push that has an entry in zenodo_ids.json."
         type: string
         default: ""
       zenodo-id:
-        description: Concept or record id of the existing Zenodo record. Required with `pipeline`.
+        description: "Concept or record id of the Zenodo record to publish a new version of, with a single pipeline in `pipelines`. Default: the pipeline's record in zenodo_ids.json, else a new record."
         type: string
         default: ""
       pipeline-tools-version:
@@ -69,7 +72,7 @@ jobs:
       - name: Check inputs and the branch
         id: inputs
         env:
-          PIPELINE: ${{ inputs.pipeline }}
+          PIPELINES: ${{ inputs.pipelines }}
           ZENODO_ID: ${{ inputs.zenodo-id }}
           VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
           REPO: ${{ job.workflow_repository }}
@@ -87,14 +90,19 @@ jobs:
           [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ || $VERSION =~ ^[0-9a-f]{40}$ ]] ||
             fail "invalid pipeline-tools-version: $VERSION"
           [[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "invalid workflow repository: $REPO"
-          if [[ -z $PIPELINE ]]; then
-            [[ -z $ZENODO_ID ]] || fail "zenodo-id needs pipeline"
+          read -r -a pipelines <<<"$(tr '\n' ' ' <<<"$PIPELINES")"
+          if [[ ${#pipelines[@]} -eq 0 ]]; then
+            [[ -z $ZENODO_ID ]] || fail "zenodo-id needs pipelines"
             [[ $EVENT == push ]] ||
-              fail "without pipeline, the caller must run on push, not $EVENT"
-          else
+              fail "without pipelines, the caller must run on push, not $EVENT"
+          fi
+          for p in "${pipelines[@]}"; do
+            [[ $p =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$p/ != */../* && /$p/ != */./* && $p != *//* ]] ||
+              fail "invalid pipeline path: $p"
+          done
+          if [[ -n $ZENODO_ID ]]; then
             [[ $ZENODO_ID =~ ^[0-9]+$ ]] || fail "invalid zenodo-id: $ZENODO_ID"
-            [[ $PIPELINE =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$PIPELINE/ != */../* && /$PIPELINE/ != */./* && $PIPELINE != *//* ]] ||
-              fail "invalid pipeline path: $PIPELINE"
+            [[ ${#pipelines[@]} -eq 1 ]] || fail "zenodo-id needs exactly one pipeline in pipelines"
           fi
           if [[ -n $APP_CLIENT_ID ]]; then
             [[ $HAS_APP_KEY == true ]] ||
@@ -133,7 +141,7 @@ jobs:
       - name: Validate and publish
         id: publish
         env:
-          PIPELINE: ${{ inputs.pipeline }}
+          PIPELINES: ${{ inputs.pipelines }}
           ZENODO_ID: ${{ inputs.zenodo-id }}
           COMMUNITY: ${{ inputs.community }}
           ZENODO_TOKEN: ${{ secrets.zenodo-token }}
@@ -147,15 +155,26 @@ jobs:
           printf '%s' "$ZENODO_TOKEN" >"$token_file"
           mkdir -p "$RUNNER_TEMP_DIR/output"
           args=(--zenodo-token-file "$token_file" --no-clean-tree-check --yes --update-zenodo-ids)
-          if [[ -n $PIPELINE ]]; then
-            args+=("$PIPELINE" --zenodo-id "$ZENODO_ID" --report "$RUNNER_TEMP_DIR/output/report.json")
-          else
+          if [[ $COMMUNITY == true ]]; then args+=(--community); fi
+          if [[ -n $ZENODO_ID ]]; then args+=(--zenodo-id "$ZENODO_ID"); fi
+          log="$RUNNER_TEMP_DIR/output/publish.log"
+          read -r -a pipelines <<<"$(tr '\n' ' ' <<<"$PIPELINES")"
+          if [[ ${#pipelines[@]} -eq 0 ]]; then
             # A new branch has no previous commit; compare with the parent instead.
             if [[ ! $BEFORE =~ ^[0-9a-f]{40}$ || $BEFORE =~ ^0+$ ]]; then BEFORE=HEAD~1; fi
-            args+=(--changed-since "$BEFORE" --summary "$GITHUB_STEP_SUMMARY")
+            nipoppy-pipeline-tools publish "${args[@]}" \
+              --changed-since "$BEFORE" --summary "$GITHUB_STEP_SUMMARY" | tee "$log"
+            exit 0
           fi
-          if [[ $COMMUNITY == true ]]; then args+=(--community); fi
-          nipoppy-pipeline-tools publish "${args[@]}" | tee "$RUNNER_TEMP_DIR/output/publish.log"
+          # Each pipeline in turn; one failing doesn't stop the others.
+          rc=0
+          for p in "${pipelines[@]}"; do
+            echo "::group::$p"
+            { nipoppy-pipeline-tools publish "${args[@]}" "$p" \
+                --report "$RUNNER_TEMP_DIR/output/report-${p//\//_}.json" | tee -a "$log"; } || rc=$?
+            echo "::endgroup::"
+          done
+          exit "$rc"
 
       # Do the rest even if publishing failed for some pipelines.
       - name: Generate an app token
