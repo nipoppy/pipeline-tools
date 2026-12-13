@@ -7,11 +7,11 @@ import pytest
 
 MASK_SH = Path(__file__).parents[1] / "infra" / "slurm" / "mask.sh"
 MASKS = [
-    "/scratch/u1/e2e/jobs", "<jobs>",
-    "/lustre09/project/42/u1/cache", "<cache>",
-    "/project/42/u1/cache", "<cache>",
-    "/scratch/u1", "<scratch>",
-    "/home/u1", "<home>",
+    "/scratch/u1/e2e/jobs", "<jobs_dir>",
+    "/lustre09/project/42/u1/cache", "<cache_dir>",
+    "/project/42/u1/cache", "<cache_dir>",
+    "/scratch/u1", "<scratch_dir>",
+    "/home/u1", "<home_dir>",
     "/a.b|c", "<odd>",
     "--word", "def-lab", "<account>",
     "--word", "u1", "<user>",
@@ -38,11 +38,14 @@ def masked(text: str) -> str:
     "text,expected",
     [
         # The longest path wins over one it starts with.
-        ("/scratch/u1/e2e/jobs/job-1/work", "<jobs>/job-1/work"),
-        ("/scratch/u1/other", "<scratch>/other"),
-        ("bind /lustre09/project/42/u1/cache/data:/data", "bind <cache>/data:/data"),
-        ("/project/42/u1/cache/licenses", "<cache>/licenses"),
-        ("HOME=/home/u1 and /home/u10", "HOME=<home> and <home>0"),
+        ("/scratch/u1/e2e/jobs/job-1/work", "<jobs_dir>/job-1/work"),
+        ("/scratch/u1/other", "<scratch_dir>/other"),
+        (
+            "bind /lustre09/project/42/u1/cache/data:/data",
+            "bind <cache_dir>/data:/data",
+        ),
+        ("/project/42/u1/cache/licenses", "<cache_dir>/licenses"),
+        ("HOME=/home/u1 and /home/u10", "HOME=<home_dir> and <home_dir>0"),
         # Regex and sed characters in a value are literal.
         ("/a.b|c/x and /aXb|c", "<odd>/x and /aXb|c"),
         # Words only as whole words, after the paths.
@@ -61,13 +64,13 @@ def test_empty_values_are_skipped():
     assert script == ""
 
 
-def test_mask_files_masks_text_and_leaves_binary(tmp_path):
+def test_mask_files_masks_every_file(tmp_path):
     (tmp_path / "logs").mkdir()
     (tmp_path / "logs" / "run.log").write_text("cd /scratch/u1/e2e/jobs/job-1\n")
     (tmp_path / "report.json").write_text('{"path": "/home/u1/x"}\n')
-    binary = b"\x00\x01/home/u1\x00"
-    (tmp_path / "image.bin").write_bytes(binary)
+    # A log with a null byte, which grep would take for a binary file.
+    (tmp_path / "logs" / "tool.log").write_bytes(b"out\x00 /home/u1/x\n")
     bash('mask_files "$(mask_sed_script "${@:2}")" "$1"', str(tmp_path), *MASKS)
-    assert (tmp_path / "logs" / "run.log").read_text() == "cd <jobs>/job-1\n"
-    assert (tmp_path / "report.json").read_text() == '{"path": "<home>/x"}\n'
-    assert (tmp_path / "image.bin").read_bytes() == binary
+    assert (tmp_path / "logs" / "run.log").read_text() == "cd <jobs_dir>/job-1\n"
+    assert (tmp_path / "report.json").read_text() == '{"path": "<home_dir>/x"}\n'
+    assert (tmp_path / "logs" / "tool.log").read_bytes() == b"out\x00 <home_dir>/x\n"

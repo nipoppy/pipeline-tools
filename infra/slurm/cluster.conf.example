@@ -25,7 +25,7 @@ DATA_MAX_GB=40
 SLURM_ACCOUNT=""
 
 # Other paths to mask in the output and results the jobs send back, as
-# VALUE=PLACEHOLDER pairs separated by spaces, e.g. "/project/123456=<project>".
+# VALUE=PLACEHOLDER pairs separated by spaces, e.g. "/project/123456=<project_dir>".
 # The job and cache directories, $SCRATCH, $HOME, the account and the user are
 # always masked.
 MASK_EXTRA=""

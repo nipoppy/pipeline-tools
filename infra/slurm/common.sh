@@ -38,7 +38,7 @@ MAX_INPUT_MB=200
 JOB_MAX_AGE_DAYS=30
 
 # Other paths to mask in what the jobs send back, as VALUE=PLACEHOLDER pairs
-# separated by spaces, e.g. "/project/123456=<project>". The job and cache
+# separated by spaces, e.g. "/project/123456=<project_dir>". The job and cache
 # directories, $SCRATCH, $HOME, the account and the user are always masked.
 MASK_EXTRA=""
 
@@ -77,9 +77,9 @@ LOG_CHUNK_BYTES=1048576
 # The sed script that masks the cluster's paths, account and user in the job's
 # output and results (see mask.sh).
 mask_args=(
-    "$JOBS_ROOT" "<jobs>" "$jobs_root_set" "<jobs>"
-    "$CACHE_ROOT" "<cache>" "$cache_root_set" "<cache>"
-    "${SCRATCH:-}" "<scratch>" "$HOME" "<home>"
+    "$JOBS_ROOT" "<jobs_dir>" "$jobs_root_set" "<jobs_dir>"
+    "$CACHE_ROOT" "<cache_dir>" "$cache_root_set" "<cache_dir>"
+    "${SCRATCH:-}" "<scratch_dir>" "$HOME" "<home_dir>"
 )
 for pair in $MASK_EXTRA; do
     [[ $pair == ?*=?* ]] || die "MASK_EXTRA: expected VALUE=PLACEHOLDER, not $pair"

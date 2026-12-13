@@ -181,17 +181,21 @@ run_check() {
 }
 
 # write_outputs JOB INSTALLED PIPELINE STARTED RC MINUTES [LINE...]: copy the
-# work dir's logs to JOB/out, at most LOG_MAX_MB each, and write
-# JOB/out/run-info.txt with the given LINEs at the end.
+# work dir's step logs (logs/) and the study's Nipoppy logs (study/logs/) to
+# JOB/out, at most LOG_MAX_MB each, and write JOB/out/run-info.txt with the
+# given LINEs at the end.
 write_outputs() {
     local job=$1 installed=$2 pipeline=$3 started=$4 rc=$5 minutes=$6
     shift 6
-    # Log files and anything under a logs/ directory, at the same paths as in
-    # the work dir, which the report's paths are relative to.
+    # At the same paths as in the work dir, which the report's paths are
+    # relative to. The pipelines' own logs, in the derivatives, stay behind.
     (
         cd "$job/work" || exit 0
-        find . -type f -size -"${LOG_MAX_MB}"M \( -path '*/logs/*' -o -name '*.log' \) \
-            -exec cp --parents -t "$job/out" -- {} + 2>/dev/null || true
+        for dir in logs study/logs; do
+            [[ -d $dir ]] || continue
+            find "$dir" -type f -size -"${LOG_MAX_MB}"M \
+                -exec cp --parents -t "$job/out" -- {} + 2>/dev/null || true
+        done
     )
     {
         echo "pipeline_tools=$installed"

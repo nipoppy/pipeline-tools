@@ -45,9 +45,10 @@ mask_stream() {
     sed -u -e "$1"
 }
 
-# mask_files SCRIPT DIR: mask the text files under DIR in place. Binary files
-# are left as they are.
+# mask_files SCRIPT DIR: mask the files under DIR in place. The results hold
+# only logs, JSON and text, which a stray null byte must not let through, so
+# files aren't skipped as binary.
 mask_files() {
     local script=$1 dir=$2
-    grep -rlIZ -e '' -- "$dir" 2>/dev/null | xargs -0 -r sed -i -e "$script" --
+    find "$dir" -type f -print0 | xargs -0 -r sed -i -e "$script" --
 }
