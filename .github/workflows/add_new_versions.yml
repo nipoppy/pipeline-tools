@@ -23,7 +23,8 @@
 #         app-private-key: ${{ secrets.BOT_PRIVATE_KEY }}
 #
 # The pull requests are opened with the token secret, or with a GitHub App's
-# token, so that the repo's own pull request checks run on them. Each
+# token, so that the repo's own pull request checks run on them. The output
+# `pull-requests` lists them, for later jobs of the caller. Each
 # descriptor of a new version is generated in its own job, with the pipeline
 # installed in the newest Python, from max-python-version down, that works.
 name: add new versions
@@ -77,6 +78,10 @@ on:
       app-private-key:
         description: Private key of the GitHub App. Needed with app-client-id.
         required: false
+    outputs:
+      pull-requests:
+        description: 'JSON list of the pull requests that the run opened, e.g. [{"name": "mriqc", "version": "26.1.1", "number": 119, "url": "https://github.com/..."}].'
+        value: ${{ jobs.pull-requests.outputs.list }}
 
 permissions: {}
 
@@ -377,6 +382,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Open a draft pull request
+        id: pull-request
         if: ${{ !cancelled() && hashFiles(env.PR_DESCRIPTION) != '' }}
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1  # v8.1.3
         with:
@@ -387,3 +393,57 @@ jobs:
           commit-message: Add ${{ matrix.name }} ${{ matrix.version }} config files
           body-path: ${{ env.PR_DESCRIPTION }}
           draft: true
+
+      - name: Record the pull request
+        id: record
+        if: ${{ !cancelled() && steps.pull-request.outputs.pull-request-number != '' }}
+        env:
+          NUMBER: ${{ steps.pull-request.outputs.pull-request-number }}
+          URL: ${{ steps.pull-request.outputs.pull-request-url }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pull-request"
+          jq -n --arg name "$NAME" --arg version "$VERSION" --argjson number "$NUMBER" --arg url "$URL" \
+            '{name: $name, version: $version, number: $number, url: $url}' \
+            >"$RUNNER_TEMP/pull-request/$NAME-$VERSION.json"
+
+      - name: Upload the pull request record
+        if: ${{ !cancelled() && steps.record.conclusion == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pull-request-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.name }}-${{ matrix.version }}
+          path: ${{ runner.temp }}/pull-request/
+          retention-days: 1
+
+  # A matrix job's outputs keep only one of its runs, so each run uploads its
+  # pull request and this job collects them.
+  pull-requests:
+    needs: draft-config
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      list: ${{ steps.collect.outputs.list }}
+    steps:
+      - name: Download the pull request records
+        if: needs.draft-config.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: pull-request-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: records
+          merge-multiple: true
+
+      - name: List the pull requests
+        id: collect
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(records/*.json)
+          if ((${#files[@]})); then
+            list=$(jq -cs 'sort_by(.number)' "${files[@]}")
+          else
+            list='[]'
+          fi
+          echo "Pull requests: $list"
+          echo "list=$list" >>"$GITHUB_OUTPUT"
