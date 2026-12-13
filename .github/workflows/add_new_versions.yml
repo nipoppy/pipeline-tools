@@ -64,6 +64,10 @@ on:
         description: Base URL of an OpenAI-compatible chat completions API, without /chat/completions.
         type: string
         required: true
+      pre-commit:
+        description: Run the repo's pre-commit hooks, with prek, on the drafted files before opening the pull request, if the repo has a .pre-commit-config.yaml.
+        type: boolean
+        default: true
       app-client-id:
         description: "Client ID of a GitHub App to open the pull requests with, instead of token. Default: none."
         type: string
@@ -370,6 +374,24 @@ jobs:
       - name: Add the PR description to the job summary
         if: ${{ !cancelled() && hashFiles(env.PR_DESCRIPTION) != '' }}
         run: cat "$PR_DESCRIPTION" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the repo's pre-commit hooks on the drafted files
+        if: ${{ !cancelled() && hashFiles(env.PR_DESCRIPTION) != '' && inputs.pre-commit }}
+        working-directory: ${{ env.REPO_DIR }}
+        run: |
+          set -uo pipefail
+          if [[ ! -f .pre-commit-config.yaml ]]; then
+            echo "No .pre-commit-config.yaml; nothing to run."
+            exit 0
+          fi
+          mapfile -t files < <(git ls-files --modified --others --exclude-standard)
+          if ((${#files[@]} == 0)); then exit 0; fi
+          # Fixing hooks change the files on the first run; the second shows
+          # what is left, which the pull request's checks will report too.
+          uvx prek run --files "${files[@]}" >/dev/null 2>&1
+          uvx prek run --files "${files[@]}" ||
+            echo "::warning::Some pre-commit hooks still fail on the drafted files."
+          exit 0
 
       - name: Generate an app token
         id: app-token

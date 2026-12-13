@@ -195,7 +195,7 @@ Each workflow file starts with a comment that shows how to call it.
 | [`e2e.yml`](.github/workflows/e2e.yml) | Reusable workflow: runs the end-to-end tier on the self-hosted runner and posts the results to the job summary and, optionally, a PR comment |
 | [`publish.yml`](.github/workflows/publish.yml) | Reusable workflow: publishes new versions of the existing records that a push changed, or the given pipelines, as new records if needed |
 | [`pull.yml`](.github/workflows/pull.yml) | Reusable workflow: runs `pull` and opens a pull request that merges itself once the repo's checks pass |
-| [`add_new_versions.yml`](.github/workflows/add_new_versions.yml) | Reusable workflow: runs `detect-versions`, then generates each descriptor of each new version (installing the pipeline in the newest Python that works), runs `draft-config` per version and opens a draft pull request; its output `pull-requests` lists them |
+| [`add_new_versions.yml`](.github/workflows/add_new_versions.yml) | Reusable workflow: runs `detect-versions`, then generates each descriptor of each new version (installing the pipeline in the newest Python that works), runs `draft-config` per version, runs the repo's pre-commit hooks on the drafted files and opens a draft pull request; its output `pull-requests` lists them |
 | [`runner-heartbeat.yml`](.github/workflows/runner-heartbeat.yml) | Weekly check that the self-hosted runner is online |
 
 ## Development
