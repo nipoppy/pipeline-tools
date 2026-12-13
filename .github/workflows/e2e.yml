@@ -125,6 +125,10 @@ jobs:
           ref: ${{ inputs.ref }}
           path: input/repo
           persist-credentials: false
+          # Needed for a fork's pull request from pull_request_target. The
+          # checkout is only read as data, and the guard job allows forks
+          # only with allow-forks.
+          allow-unsafe-pr-checkout: ${{ inputs.allow-forks }}  # zizmor: ignore[unsafe-checkout]
 
       - name: Check out policy.yml from the default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
