@@ -27,7 +27,6 @@ from nipoppy_pipeline_tools.tiers.static.pipeline_files import (
 SHELL_CHARACTERS = re.compile(r"[;&|`<>\n\r]|\$[({A-Za-z_]")
 # A [[NAME]] placeholder at the start of a path.
 ROOT_PLACEHOLDER = re.compile(r"\[\[([A-Za-z0-9_]+)\]\]")
-HOME_REFERENCE = re.compile(r"\$\{?HOME\b")
 # Container engine flags that mount host paths (Apptainer, Singularity, Docker).
 BIND_FLAGS = frozenset({"-B", "--bind", "-v", "--volume"})
 MOUNT_FLAG = "--mount"
@@ -89,13 +88,11 @@ def check_shell_characters(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
 
 @register_check("static/safety/mount-paths")
 def check_mount_paths(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
-    """Report binds and environment variables that reach outside the study.
+    """Report binds that mount host paths outside the study.
 
     A bind path's host side must start with a ``[[NIPOPPY_*]]`` placeholder or
     a variable declared in ``VARIABLES``, and must not contain ``..``. This
-    covers ``BIND_PATHS`` and bind flags in ``ARGS``. An
-    environment variable value must not be an absolute path, start with ``~``,
-    refer to ``$HOME`` or contain ``..``.
+    covers ``BIND_PATHS`` and bind flags in ``ARGS``.
     """
     config = load_pipeline_config(bundle)
     container_configs = [config.CONTAINER_CONFIG] + [
@@ -118,20 +115,14 @@ def check_mount_paths(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
 def _mount_problems(
     container_config: ContainerConfig, variables: set[str]
 ) -> list[tuple[str, str]]:
-    """Return ``(value, problem)`` for each unsafe bind or env var value."""
+    """Return ``(value, problem)`` for each unsafe bind."""
     binds = [(value, value.split(":", 1)[0]) for value in container_config.BIND_PATHS]
     binds += _arg_binds(container_config.ARGS)
-    problems = [
+    return [
         (value, problem)
         for value, host in binds
         if (problem := _bind_problem(host, variables)) is not None
     ]
-    for value in container_config.ENV_VARS.values():
-        if value.startswith(("/", "~")) or HOME_REFERENCE.search(value):
-            problems.append((value, "must not be an absolute or home path"))
-        elif ".." in PurePosixPath(value).parts:
-            problems.append((value, "must not contain '..'"))
-    return problems
 
 
 def _bind_problem(host: str, variables: set[str]) -> str | None:

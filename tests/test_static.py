@@ -530,12 +530,10 @@ class TestSafetyChecks:
                 {"BIND_PATHS": ["[[NIPOPPY_DPATH_ROOT]]/../.."]},
                 ["[[NIPOPPY_DPATH_ROOT]]/../.."],
             ),
-            ({"ENV_VARS": {"A": "/etc"}}, ["/etc"]),
-            ({"ENV_VARS": {"A": "$HOME/x"}}, ["$HOME/x"]),
-            ({"ENV_VARS": {"A": "~"}}, ["~"]),
+            # Environment variables don't mount anything.
             (
-                {"ENV_VARS": {"A": "[[NIPOPPY_DPATH_ROOT]]/.."}},
-                ["[[NIPOPPY_DPATH_ROOT]]/.."],
+                {"ENV_VARS": {"A": "/home/user/.tool", "B": "$HOME/x", "C": "~"}},
+                [],
             ),
         ],
     )
