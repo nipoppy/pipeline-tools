@@ -12,7 +12,9 @@
 #         zenodo-token: ${{ secrets.ZENODO_TOKEN }}
 #
 # Store the token in the environment named by `environment`, restricted to the
-# default branch. Uploads are permanent. On push, pipelines without an entry in
+# default branch. Uploads are permanent. A first job, without the environment,
+# checks the inputs and finds the pipelines to publish; the upload job, and the
+# environment's approval, only run if there are some. On push, pipelines without an entry in
 # zenodo_ids.json are skipped. With `pipelines`, each one is published as a new
 # version of its record in zenodo_ids.json, or else as a new record; the pull
 # workflow later adds new records to zenodo_ids.json.
@@ -60,14 +62,14 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  # Runs without the environment, so that a push that changes no pipeline with
+  # a Zenodo record doesn't wait for the environment's approval.
+  select:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    environment: ${{ inputs.environment }}
-    # One upload at a time; never cancel a run that may be uploading.
-    concurrency:
-      group: pipeline-tools-publish-${{ github.repository }}
-      cancel-in-progress: false
+    timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.select.outputs.publish }}
+      update-ids: ${{ steps.inputs.outputs.update-ids }}
     steps:
       - name: Check inputs and the branch
         id: inputs
@@ -114,6 +116,62 @@ jobs:
             echo "::notice::No GitHub token given; zenodo_ids.json won't be updated."
           fi
 
+      - name: Check out the repo
+        if: inputs.pipelines == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          # The commit before the push, to find the changed pipelines.
+          fetch-depth: 0
+
+      # The same selection as publish --changed-since: pipelines with an entry
+      # in zenodo_ids.json and files changed since the merge base with BEFORE.
+      - name: List the changed pipelines that have a Zenodo record
+        id: select
+        env:
+          PIPELINES: ${{ inputs.pipelines }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ -n $PIPELINES ]]; then
+            echo "publish=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! $BEFORE =~ ^[0-9a-f]{40}$ || $BEFORE =~ ^0+$ ]]; then BEFORE=HEAD~1; fi
+          mapfile -t changed < <(git diff --name-only --relative --merge-base "$BEFORE" --)
+          paths=()
+          if [[ -f zenodo_ids.json ]]; then
+            mapfile -t paths < <(jq -r '.concepts // {} | .[].path' zenodo_ids.json)
+          fi
+          selected=()
+          for path in "${paths[@]}"; do
+            [[ -d $path ]] || continue
+            for file in "${changed[@]}"; do
+              if [[ $file == "${path%/}/"* ]]; then
+                selected+=("$path")
+                break
+              fi
+            done
+          done
+          if ((${#selected[@]})); then
+            echo "To publish as new versions: ${selected[*]}"
+            echo "publish=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "No changed pipeline has a Zenodo record; nothing to publish."
+            echo "publish=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  publish:
+    needs: select
+    if: needs.select.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: ${{ inputs.environment }}
+    # One upload at a time; never cancel a run that may be uploading.
+    concurrency:
+      group: pipeline-tools-publish-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -188,7 +246,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Open a pull request that updates zenodo_ids.json
-        if: ${{ !cancelled() && steps.publish.conclusion != 'skipped' && steps.inputs.outputs.update-ids == 'true' }}
+        if: ${{ !cancelled() && steps.publish.conclusion != 'skipped' && needs.select.outputs.update-ids == 'true' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.token }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
