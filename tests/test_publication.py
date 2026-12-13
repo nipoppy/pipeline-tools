@@ -759,6 +759,22 @@ class TestCommunities:
         assert publish("--yes").exit_code == 0
         assert inclusions == [("77", [COMMUNITY, nipoppy])]
 
+    @pytest.mark.parametrize("zenodo_id", [None, "8"])
+    def test_nipoppy_community_setting(self, publish, inclusions, repo, zenodo_id):
+        (repo / ".nipoppy-pipeline-tools" / "setup.yml").write_text(
+            "pipelines:\n  tool:\n    nipoppy_community: true\n"
+        )
+        git(repo, "commit", "-am", "nipoppy community")
+        args = ["--zenodo-id", zenodo_id] if zenodo_id else []
+        assert publish("--yes", *args).exit_code == 0
+        # Nipoppy asks, for new records and new versions alike.
+        assert FakeUpload.calls[-1]["community"] is True
+        assert inclusions == []
+
+    def test_nipoppy_community_is_off_by_default(self, publish, inclusions):
+        assert publish("--yes").exit_code == 0
+        assert FakeUpload.calls[-1]["community"] is False
+
     def test_new_version_isnt_requested(self, publish, inclusions):
         assert publish("--yes", "--zenodo-id", "8").exit_code == 0
         assert inclusions == []

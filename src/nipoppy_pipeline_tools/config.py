@@ -288,6 +288,11 @@ class PipelineSetup(_Model):
         description="Ids of Zenodo communities that publish asks to include a new "
         "record of this pipeline in, besides the repo-wide communities.",
     )
+    nipoppy_community: bool = Field(
+        default=False,
+        description="Ask the Nipoppy Zenodo community to include each upload of "
+        "this pipeline, with nipoppy pipeline upload --community.",
+    )
 
     @field_validator("reference")
     @classmethod
@@ -475,6 +480,11 @@ class Setup(_Model):
         settings = self.for_pipeline(name, version)
         own = settings.communities if settings else []
         return list(dict.fromkeys(self.communities + own))
+
+    def nipoppy_community_for(self, name: str, version: str) -> bool:
+        """Return whether pipeline ``name`` at ``version`` has nipoppy_community."""
+        settings = self.for_pipeline(name, version)
+        return settings is not None and settings.nipoppy_community
 
     def unmatched_entries(self, pipelines: set[tuple[str, str]]) -> list[str]:
         """Return entries that match none of the ``(name, version)`` pairs."""
