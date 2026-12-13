@@ -6,6 +6,8 @@
 # Writes JOB_DIR/out (report.json, run-info.txt, the work dir's logs: logs/,
 # study/.../logs/; Slurm adds slurm.log)
 # and, last, JOB_DIR/exit-code with the CLI's exit code (124 if it timed out).
+# Its output, which becomes slurm.log, is masked as it is written (see
+# mask.sh); the work dir's files keep the real paths.
 #
 # Usage: job.sh PC_LIB JOB_ID TIME_MINUTES
 set -euo pipefail
@@ -21,9 +23,23 @@ installed=$(<"$job/pipeline-tools-installed")
 pipeline=$(<"$job/pipeline")
 valid_pipeline "$pipeline" || die "invalid pipeline: $pipeline"
 
+# The wrapper streams slurm.log by byte offset, so it is masked here, as it is
+# written, rather than when it is sent.
+exec > >(mask_stream "$MASK_SED") 2>&1
+mask_pid=$!
+
 rc=2
 # shellcheck disable=SC2329  # called by the EXIT trap
 finish() {
+    # Let the masking filter write the last lines before the exit code says
+    # the job is done.
+    # A pipeline process left behind by a kill may keep the filter open, so
+    # wait at most 10 seconds.
+    exec >&- 2>&-
+    for _ in {1..20}; do
+        kill -0 "$mask_pid" 2>/dev/null || break
+        sleep 0.5
+    done
     printf '%s\n' "$rc" >"$job/exit-code.partial"
     mv -f -- "$job/exit-code.partial" "$job/exit-code"
 }

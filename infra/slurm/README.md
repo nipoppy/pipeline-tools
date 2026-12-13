@@ -52,7 +52,7 @@ The robot node SSH key runs `wrapper.sh` whatever the VM asks for. The wrapper r
 | `slurm-job-id` | submit | |
 | `out/` | job | `report.json`, `logs/`, `run-info.txt`, `inputs.json`; Slurm writes `slurm.log` |
 | `exit-code` | job | The CLI's exit code, written last (124: timed out, 143: killed) |
-| `work/` | job | The tool's work directory: the Nipoppy study in `study/`, the step logs in `logs/`. Its log files are copied to `out/` at the same paths |
+| `work/` | job | The tool's work directory: the Nipoppy study in `study/`, the step logs in `logs/`. The step logs and the study's Nipoppy logs (`study/logs/`) are copied to `out/` at the same paths |
 | `home/`, `tmp/`, `cache/` | job | Scratch, not sent back |
 
 The directory stays after `results`, so the full study can be inspected on the cluster. The next `stage` deletes job directories older than `JOB_MAX_AGE_DAYS` (default 30).
@@ -77,6 +77,15 @@ The job then reads the digests from `inputs.json` (`$PIPELINE_TOOLS_E2E_INPUTS`)
 - `PIPELINE_TOOLS_CACHE_FETCH="cache-fetch.sh --lookup-only"`, which prints a cached path or fails, and never downloads;
 - `PIPELINE_TOOLS_MOUNT_ROOT=$CACHE_ROOT`, so the `/opt/pipeline-tools/...` variables in `setup.yml` point to the cache;
 - a timeout shorter than the Slurm time limit, so the logs and `run-info.txt` are still written: 10 minutes shorter, or half the limit plus one minute for a limit of 20 minutes or less.
+
+## Masked paths
+
+What leaves the cluster is masked, so that the workflow log, the uploaded results and the pull request comment don't show the cluster's paths or account:
+
+- `job.sh` passes its output through a filter, so `slurm.log`, which `log` streams to the workflow log, is masked as it is written. The wrapper masks its own progress messages (stderr) the same way.
+- `results` sends a masked copy of the job's `out/`: every file in it, including `report.json` and the copied logs, is masked, also those with a stray null byte.
+
+`JOBS_ROOT` becomes `<jobs_dir>`, `CACHE_ROOT` `<cache_dir>` (both as set in `cluster.conf` and resolved), `$SCRATCH` `<scratch_dir>`, `$HOME` `<home_dir>`, and then the whole words `SLURM_ACCOUNT` `<account>` and the user name `<user>`. `MASK_EXTRA` in `cluster.conf` adds other `VALUE=PLACEHOLDER` pairs. The job directory keeps the real paths, including the study's logs, for debugging on the cluster. Lines that Slurm itself writes to `slurm.log`, such as `slurmstepd` errors, aren't masked.
 
 ## Cache
 
