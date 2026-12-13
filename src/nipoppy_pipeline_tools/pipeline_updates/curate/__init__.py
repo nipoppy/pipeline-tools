@@ -57,6 +57,11 @@ def _copy_reference_file(context: Context, entry: FileEntry) -> None:
     entry.path.write_text(reference_entry.path.read_text())
 
 
+def _write_response(path: Path, text: str) -> None:
+    """Write the LLM's reply ``text`` to ``path``, ending with a newline."""
+    path.write_text(text if text.endswith("\n") else text + "\n")
+
+
 def _curate_file(
     llm_config: llm.LLMConfig,
     path: Path,
@@ -78,7 +83,7 @@ def _curate_file(
             f"(attempt {attempt + 1} of {n_attempts})."
         )
         response_text = llm.call_llm(llm_config, SYSTEM_PROMPT, retry_prompt)
-        path.write_text(response_text)
+        _write_response(path, response_text)
         issues = validate()
         if not issues:
             logger.info(f"Curated {path.name} in {count(attempt + 1, 'attempt')}.")
@@ -250,7 +255,9 @@ def _check_and_fix_with_pipeline_tools(
                     entry.path.read_text(),
                     issues,
                 )
-                entry.path.write_text(llm.call_llm(llm_config, SYSTEM_PROMPT, prompt))
+                _write_response(
+                    entry.path, llm.call_llm(llm_config, SYSTEM_PROMPT, prompt)
+                )
                 if entry.path in outcomes:
                     outcomes[entry.path].n_attempts += 1
             result = run_pipeline_tools(context)

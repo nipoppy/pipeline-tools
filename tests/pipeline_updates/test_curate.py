@@ -731,6 +731,40 @@ def test_curate_config_files_retry_prompt_includes_invocation_schema(
     assert len(invocation_schema.calls) == 1
 
 
+def test_curate_config_files_end_with_a_newline(tmp_path: Path, monkeypatch):
+    config_dir = _make_processing_pipeline_with_reference(tmp_path)
+    context = _build_context(
+        config_dir, reference_dir=config_dir.with_name("fmriprep-25.2.4")
+    )
+    _set_empty_diff_summary(context)
+
+    def fake_call(llm_config, system_prompt, user_prompt):
+        if "INVOCATION_FILE" in user_prompt:
+            return json.dumps(VALID_INVOCATION)
+        if "TRACKER_CONFIG_FILE" in user_prompt:
+            return json.dumps(VALID_TRACKER)
+        return "{}"
+
+    monkeypatch.setattr(curate_llm, "call_llm", fake_call)
+    llm_config = curate_llm.LLMConfig(api_key="key", model="model", base_url="url")
+
+    curate._curate_config_files(llm_config, context, max_retries=0)
+
+    written = [e.path for e in context.new_files.values() if e.path.exists()]
+    assert written
+    for path in written:
+        assert path.read_text().endswith("}\n"), path
+
+
+@pytest.mark.parametrize("text", ["{}", "{}\n"])
+def test_write_response_ends_with_one_newline(tmp_path: Path, text):
+    path = tmp_path / "file.json"
+
+    curate._write_response(path, text)
+
+    assert path.read_text() == "{}\n"
+
+
 def test_lazy_diff_summary_output_files_requires_diff(tmp_path: Path):
     config_dir = _make_processing_pipeline_with_reference(tmp_path)
     context = _build_context(
@@ -1518,7 +1552,7 @@ def test_curate_config_files_gives_up_after_max_retries(tmp_path: Path, monkeypa
     assert invocation_calls["n"] == 3
 
 
-def test_curate_config_files_writes_response_verbatim(tmp_path: Path, monkeypatch):
+def test_curate_config_files_writes_the_response(tmp_path: Path, monkeypatch):
     config_dir = _make_processing_pipeline_with_reference(tmp_path)
     context = _build_context(
         config_dir, reference_dir=config_dir.with_name("fmriprep-25.2.4")
@@ -1540,7 +1574,7 @@ def test_curate_config_files_writes_response_verbatim(tmp_path: Path, monkeypatc
 
     curate._curate_config_files(llm_config, context, max_retries=0)
 
-    assert (config_dir / "invocation.json5").read_text() == fenced
+    assert (config_dir / "invocation.json5").read_text() == fenced + "\n"
 
 
 def test_update_config_with_llm_end_to_end(tmp_path: Path, monkeypatch):
@@ -1737,7 +1771,7 @@ def test_update_config_with_llm_raises_if_validation_issues(
     assert {
         path.name: path.read_text() for path in config_dir.iterdir()
     } == starting_files
-    assert (output_dir / "config.json").read_text() == "{bad json"
+    assert (output_dir / "config.json").read_text() == "{bad json\n"
 
 
 class _FakeResponse:
@@ -2198,7 +2232,7 @@ def test_curate_file_retry_prompt_has_only_latest_attempt(tmp_path: Path, monkey
 
     def validate():
         content = path.read_text()
-        return [] if content == "{}" else [f"issue with {content}"]
+        return [] if content == "{}\n" else [f"issue with {content.strip()}"]
 
     passed, n_attempts = curate._curate_file(
         LLM_CONFIG, path, lambda: "original prompt", validate, max_retries=2
@@ -2578,7 +2612,7 @@ def test_curate_file_logs_attempts_and_issues(tmp_path: Path, monkeypatch, caplo
     path = tmp_path / "file.json5"
 
     def validate():
-        return [] if path.read_text() == "{}" else ["first issue", "second issue"]
+        return [] if path.read_text() == "{}\n" else ["first issue", "second issue"]
 
     with caplog.at_level(curate_logs.logging.INFO):
         curate._curate_file(LLM_CONFIG, path, lambda: "prompt", validate, 1)
