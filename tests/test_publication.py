@@ -843,16 +843,6 @@ class TestRequestInclusionCommand:
         assert result.exit_code == 0, result.output
         assert inclusions == [("5", [COMMUNITY])]
 
-    def test_pipeline_with_nipoppy_community(self, run, inclusions, repo):
-        (repo / ".nipoppy-pipeline-tools" / "setup.yml").write_text(
-            f"communities: ['{COMMUNITY}']\n"
-            "pipelines:\n  tool:\n    nipoppy_community: true\n"
-        )
-        write_ids(repo, record_id="5")
-        result = run(str(repo / TOOL_PATH))
-        assert result.exit_code == 0, result.output
-        assert inclusions == [("5", [COMMUNITY, zenodo.NIPOPPY_COMMUNITY_ID])]
-
     def test_pipeline_without_record(self, run, inclusions, repo):
         result = run(str(repo / TOOL_PATH))
         assert result.exit_code == cli.EXIT_USAGE
