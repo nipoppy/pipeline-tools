@@ -37,9 +37,16 @@ MAX_INPUT_MB=200
 # results are sent. The next stage deletes those older than this.
 JOB_MAX_AGE_DAYS=30
 
+# Other paths to mask in what the jobs send back, as VALUE=PLACEHOLDER pairs
+# separated by spaces, e.g. "/project/123456=<project>". The job and cache
+# directories, $SCRATCH, $HOME, the account and the user are always masked.
+MASK_EXTRA=""
+
 # lib.sh adds the defaults shared with the runner VM.
 # shellcheck source=../scripts/lib.sh
 source "$PC_LIB/lib.sh"
+# shellcheck source=mask.sh
+source "$PC_LIB/mask.sh"
 
 if [[ -r $PC_LIB/cluster.conf ]]; then
     # shellcheck source=cluster.conf.example
@@ -49,7 +56,8 @@ fi
 [[ -n $CACHE_ROOT && -n $JOBS_ROOT && -n $SLURM_ACCOUNT ]] ||
     die "set CACHE_ROOT, JOBS_ROOT and SLURM_ACCOUNT in $PC_LIB/cluster.conf"
 # Resolved, because paths given to the container must be real: /project/<group>
-# is a symlink that doesn't exist inside the container.
+# is a symlink that doesn't exist inside the container. Both forms are masked.
+cache_root_set=$CACHE_ROOT jobs_root_set=$JOBS_ROOT
 CACHE_ROOT=$(readlink -m -- "$CACHE_ROOT")
 JOBS_ROOT=$(readlink -m -- "$JOBS_ROOT")
 # On the cluster, the job sees the caches where they are.
@@ -65,6 +73,20 @@ PYTHON_DIR=$PC_LIB/python
 AUDIT_LOG=${JOBS_ROOT%/*}/wrapper.log
 # Most bytes of job output that one log action sends.
 LOG_CHUNK_BYTES=1048576
+
+# The sed script that masks the cluster's paths, account and user in the job's
+# output and results (see mask.sh).
+mask_args=(
+    "$JOBS_ROOT" "<jobs>" "$jobs_root_set" "<jobs>"
+    "$CACHE_ROOT" "<cache>" "$cache_root_set" "<cache>"
+    "${SCRATCH:-}" "<scratch>" "$HOME" "<home>"
+)
+for pair in $MASK_EXTRA; do
+    [[ $pair == ?*=?* ]] || die "MASK_EXTRA: expected VALUE=PLACEHOLDER, not $pair"
+    mask_args+=("${pair%%=*}" "${pair#*=}")
+done
+MASK_SED=$(mask_sed_script "${mask_args[@]}" --word "$SLURM_ACCOUNT" "<account>" --word "$USER" "<user>")
+unset pair mask_args cache_root_set jobs_root_set
 
 # Load MODULES. A forced SSH command runs in a non-login shell, which hasn't
 # set up the module command.

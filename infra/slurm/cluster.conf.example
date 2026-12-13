@@ -24,6 +24,12 @@ DATA_MAX_GB=40
 # Allocation the jobs are charged to (sbatch --account), e.g. def-<group>.
 SLURM_ACCOUNT=""
 
+# Other paths to mask in the output and results the jobs send back, as
+# VALUE=PLACEHOLDER pairs separated by spaces, e.g. "/project/123456=<project>".
+# The job and cache directories, $SCRATCH, $HOME, the account and the user are
+# always masked.
+MASK_EXTRA=""
+
 # Slurm job names are this prefix plus the job id.
 JOB_NAME_PREFIX=nipoppy-e2e-
 

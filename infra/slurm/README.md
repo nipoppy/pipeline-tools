@@ -78,6 +78,15 @@ The job then reads the digests from `inputs.json` (`$PIPELINE_TOOLS_E2E_INPUTS`)
 - `PIPELINE_TOOLS_MOUNT_ROOT=$CACHE_ROOT`, so the `/opt/pipeline-tools/...` variables in `setup.yml` point to the cache;
 - a timeout shorter than the Slurm time limit, so the logs and `run-info.txt` are still written: 10 minutes shorter, or half the limit plus one minute for a limit of 20 minutes or less.
 
+## Masked paths
+
+What leaves the cluster is masked, so that the workflow log, the uploaded results and the pull request comment don't show the cluster's paths or account:
+
+- `job.sh` passes its output through a filter, so `slurm.log`, which `log` streams to the workflow log, is masked as it is written. The wrapper masks its own progress messages (stderr) the same way.
+- `results` sends a masked copy of the job's `out/`: every text file in it, including `report.json` and the copied logs, is masked; binary files are sent as they are.
+
+`JOBS_ROOT` becomes `<jobs>`, `CACHE_ROOT` `<cache>` (both as set in `cluster.conf` and resolved), `$SCRATCH` `<scratch>`, `$HOME` `<home>`, and then the whole words `SLURM_ACCOUNT` `<account>` and the user name `<user>`. `MASK_EXTRA` in `cluster.conf` adds other `VALUE=PLACEHOLDER` pairs. The job directory keeps the real paths, including the study's logs, for debugging on the cluster. Lines that Slurm itself writes to `slurm.log`, such as `slurmstepd` errors, aren't masked.
+
 ## Cache
 
 `CACHE_ROOT` (on `/project`) has the same layout as on the VM: `containers/<sha256>.sif`, `data/openneuro/<id>/<version>`, `templateflow/` and `licenses/freesurfer.txt`. After each prefetch, `prune-cache.sh` deletes the least recently used images and datasets until each is under `CONTAINERS_MAX_GB` and `DATA_MAX_GB`, as the VM's nightly prune does:

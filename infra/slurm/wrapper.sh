@@ -13,14 +13,19 @@
 #   log JOB OFFSET stdout: the job's output (slurm.log) from byte OFFSET on,
 #                  at most LOG_CHUNK_BYTES of it
 #   cancel JOB     cancel the Slurm job; deletes the job if it never started
-#   results JOB    stdout: tar with the job's outputs. The job directory is
-#                  kept, and deleted by a stage JOB_MAX_AGE_DAYS later.
+#   results JOB    stdout: tar with the job's outputs, with the cluster's
+#                  paths masked in text files. The job directory is kept,
+#                  unmasked, and deleted by a stage JOB_MAX_AGE_DAYS later.
 #
-# Exit code: 0, or 2 if the action was refused or failed. Progress goes to stderr.
+# Exit code: 0, or 2 if the action was refused or failed. Progress goes to
+# stderr, masked.
 set -euo pipefail
 umask 077
 # shellcheck source=common.sh
 source "${BASH_SOURCE[0]%/*}/common.sh"
+# Progress, e.g. prefetch's, reaches the workflow log: mask it like the job's
+# output. stdout carries tars and ids, so it is left as it is.
+exec 2> >(mask_stream "$MASK_SED" >&2)
 
 read -r -a words <<<"${SSH_ORIGINAL_COMMAND:-}"
 action=${words[0]:-}
@@ -199,10 +204,17 @@ do_results() {
     job_arg
     mkdir -p -- "$job/out"
     chmod -R u+rwX -- "$job/out"
+    # A masked copy is sent; the job's own files keep the real paths.
+    local masked
+    masked=$(mktemp -d -- "$job/out-masked.XXXXXX")
+    # shellcheck disable=SC2064  # expand now: masked is local
+    trap "rc=\$?; rm -rf -- '$masked'; audit \$rc" EXIT
+    cp -a -- "$job/out/." "$masked/"
+    mask_files "$MASK_SED" "$masked"
     # tar exits 1 if a file changed while it was read, e.g. by a job still
     # being cancelled; the archive is still valid.
     local rc=0
-    tar -C "$job/out" -cf - --warning=no-file-changed . || rc=$?
+    tar -C "$masked" -cf - --warning=no-file-changed . || rc=$?
     # Its age counts from now.
     touch -- "$job"
     ((rc <= 1)) || die "couldn't send the results (tar exit code $rc)"
