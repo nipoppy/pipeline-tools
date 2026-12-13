@@ -234,6 +234,10 @@ def _pipeline_summaries(pipelines: Sequence[PipelineReport]) -> list[str]:
                 parts.append(_diff_part(diff, result.extras.get("reference_path")))
             if result.extras.get("steps"):
                 parts.append(_steps_part(result.extras))
+            parts.extend(
+                _details_block(f"End of <code>{_inline(path)}</code>", _fence(text))
+                for path, text in result.extras.get("log_excerpts", {}).items()
+            )
         if parts:
             blocks.append(f"#### `{_cell(bundle.path)}`\n\n" + "\n".join(parts) + "\n")
     return blocks

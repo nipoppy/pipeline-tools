@@ -262,6 +262,22 @@ class TestRenderMarkdown:
         assert all(f"`pipelines/processing/tool-{i}`" in text for i in range(3))
         assert "other pipelines passed" not in text
 
+    def test_log_excerpts_are_shown(self):
+        bundle = make_bundle_report(
+            BUNDLE,
+            **{
+                "end-to-end": tier_result(
+                    Tier.END_TO_END,
+                    TierStatus.FAILED,
+                    [finding("end-to-end/run")],
+                    extras={"log_excerpts": {"logs/default.log": "KeyError: 'TR'"}},
+                )
+            },
+        )
+        text = make_report([bundle]).to_markdown()
+        assert "<summary>End of <code>logs/default.log</code></summary>" in text
+        assert "```\nKeyError: 'TR'\n```" in text
+
     def test_small_limit_cuts_hard(self):
         bundle = make_bundle_report(
             static=tier_result(Tier.STATIC, TierStatus.FAILED, [finding()])

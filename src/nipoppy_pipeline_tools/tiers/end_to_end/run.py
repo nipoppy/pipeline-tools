@@ -63,6 +63,10 @@ TIMEOUT_EXIT_CODE = 124
 # [[NIPOPPY_BIDS_SESSION_ID]] can't be replaced yet, and quotes the whole
 # config. The run replaces it later; a placeholder left in a command is still
 # in the logs, where end-to-end/log-placeholders finds it.
+# The end of a failed step's log that the report keeps: enough for Nipoppy's
+# summary of the command it ran and the end of a traceback before it.
+LOG_EXCERPT_LINES = 60
+LOG_EXCERPT_LINE_CHARS = 500
 IGNORED_NIPOPPY_WARNING = "ignore:Unable to replace:UserWarning:nipoppy.utils.utils"
 STATUS_SUCCESS = ProcessingStatusTable.status_success
 
@@ -135,6 +139,31 @@ class Execution:
     def relative_log(self, run: ProcessRun) -> str:
         """Return the log path relative to the work directory."""
         return run.log.relative_to(self.work_dir).as_posix()
+
+    def add_log_excerpt(self, run: ProcessRun) -> None:
+        """Add the end of the log of the failed ``run`` to ``log_excerpts``."""
+        path, text = log_excerpt(run)
+        relative = path.relative_to(self.work_dir).as_posix()
+        self.extras.setdefault("log_excerpts", {})[relative] = text
+
+
+def log_excerpt(run: ProcessRun) -> tuple[Path, str]:
+    """Return the log of ``run`` to quote, and its last lines.
+
+    The log is Nipoppy's own log of the step, if it wrote one, else the
+    captured output. Lines longer than LOG_EXCERPT_LINE_CHARS are cut.
+    """
+    nipoppy_dir = run.log.with_name(f"nipoppy-{run.log.stem}")
+    logs = sorted(
+        nipoppy_dir.rglob("*.log") if nipoppy_dir.is_dir() else [],
+        key=lambda p: p.stat().st_mtime_ns,
+    )
+    path = logs[-1] if logs else run.log
+    lines = path.read_text(errors="replace").splitlines()[-LOG_EXCERPT_LINES:]
+    limit = LOG_EXCERPT_LINE_CHARS
+    return path, "\n".join(
+        line if len(line) <= limit else line[: limit - 3] + "..." for line in lines
+    )
 
 
 def cache_fetch(*args: str) -> Path:

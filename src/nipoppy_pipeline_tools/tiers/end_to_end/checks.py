@@ -313,6 +313,8 @@ def _execute(
             run.nipoppy_log_dir(study.root),
         )
         execution.simulations[step] = result
+        if result.exit_code != 0:
+            execution.add_log_excerpt(result)
         progress(f"step {step}: simulation {_outcome(result)}")
     if any(r.exit_code != 0 for r in execution.simulations.values()):
         execution.blocked = True
@@ -343,6 +345,8 @@ def _execute(
             if undo is not None:
                 undo()
         execution.runs[step] = result
+        if result.exit_code != 0:
+            execution.add_log_excerpt(result)
         progress(f"step {step}: {_outcome(result)}")
         steps_extra[step] = StepRun(
             exit_code=result.exit_code,
