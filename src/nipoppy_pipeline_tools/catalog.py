@@ -94,7 +94,7 @@ CHECK_CATALOG: dict[str, tuple[Tier, Severity, str]] = {
     "static/safety/mount-paths": (
         STATIC,
         E,
-        "Binds and env vars use Nipoppy/variable roots",
+        "Binds use Nipoppy/variable roots",
     ),
     # Simulation
     "simulation/nipoppy-placeholders": (SIMULATION, E, "No [[NIPOPPY_*]] left"),

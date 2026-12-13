@@ -165,7 +165,7 @@ A `static/safety/*` error can only be bypassed by an `exemptions` entry for one 
 | static | `static/convention/unreferenced-files` | warning | Files in the pipeline directory that `config.json` doesn't use |
 | static | `static/safety/image-registry` | error | A container image outside `registry_allowlist` |
 | static | `static/safety/shell-characters` | error | Shell characters such as `;`, `\|` or `$(` in a command line or invocation |
-| static | `static/safety/mount-paths` | error | A bind path or environment variable outside the study's `[[NIPOPPY_*]]` directories and the pipeline's declared variables |
+| static | `static/safety/mount-paths` | error | A bind path outside the study's `[[NIPOPPY_*]]` directories and the pipeline's declared variables |
 | simulation | `simulation/nipoppy-placeholders` | error | `[[NIPOPPY_*]]` left in a rendered command |
 | simulation | `simulation/variables` | error | A pipeline `[[VARIABLE]]` without a value in `setup.yml` |
 | simulation | `simulation/runs` | error | A step fails to simulate |

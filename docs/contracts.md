@@ -45,7 +45,7 @@ Check IDs are `<tier>/<name>`, listed in `catalog.py`, e.g. `simulation/command-
 Safety check scope:
 
 - `static/safety/image-registry` checks `CONTAINER_INFO.URI` and each descriptor's `container-image`.
-- `static/safety/mount-paths` checks `BIND_PATHS`, `ENV_VARS` and bind flags in `CONTAINER_CONFIG.ARGS` (`--bind`, `-B`, `-v`, `--volume`, `--mount`), at config and step level. The host side must start with a `[[NIPOPPY_*]]` path or a pipeline variable declared in `VARIABLES` (its value is set by the study, not the pipeline).
+- `static/safety/mount-paths` checks `BIND_PATHS` and bind flags in `CONTAINER_CONFIG.ARGS` (`--bind`, `-B`, `-v`, `--volume`, `--mount`), at config and step level. The host side must start with a `[[NIPOPPY_*]]` path or a pipeline variable declared in `VARIABLES` (its value is set by the study, not the pipeline).
 
 ## Configuration
 
