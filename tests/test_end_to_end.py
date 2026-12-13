@@ -488,6 +488,21 @@ def test_run_logged_strips_line_padding(tmp_path):
     assert not log.with_name("step.log.partial").exists()
 
 
+def test_run_logged_hides_only_nipoppys_substitution_warning(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONWARNINGS", "default")
+    log = tmp_path / "step.log"
+    script = (
+        "import warnings\n"
+        "from nipoppy.utils.utils import process_template_str\n"
+        "process_template_str('[[NIPOPPY_BIDS_SESSION_ID]]', objs=[])\n"
+        "warnings.warn('other warning')\n"
+    )
+    e2e_run.run_logged([sys.executable, "-c", script], log, 60)
+    text = log.read_text()
+    assert "Unable to replace" not in text
+    assert "other warning" in text
+
+
 def test_run_logged_copies_changed_nipoppy_logs(tmp_path):
     logs = tmp_path / "study" / "logs"
     (logs / "old").mkdir(parents=True)

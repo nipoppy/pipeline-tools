@@ -59,6 +59,11 @@ LOGS_DIRNAME = "logs"
 TERMINATE_GRACE_SECONDS = 30
 POLL_SECONDS = 0.2
 TIMEOUT_EXIT_CODE = 124
+# Nipoppy warns while loading a config that a placeholder like
+# [[NIPOPPY_BIDS_SESSION_ID]] can't be replaced yet, and quotes the whole
+# config. The run replaces it later; a placeholder left in a command is still
+# in the logs, where end-to-end/log-placeholders finds it.
+IGNORED_NIPOPPY_WARNING = "ignore:Unable to replace:UserWarning:nipoppy.utils.utils"
 STATUS_SUCCESS = ProcessingStatusTable.status_success
 
 
@@ -239,6 +244,9 @@ def run_logged(
     log.parent.mkdir(parents=True, exist_ok=True)
     before = _log_files(nipoppy_logs)
     env = nipoppy_env()
+    env["PYTHONWARNINGS"] = ",".join(
+        filter(None, [env.get("PYTHONWARNINGS"), IGNORED_NIPOPPY_WARNING])
+    )
     start = time.monotonic()
     timed_out = False
     with log.open("wb") as handle:
